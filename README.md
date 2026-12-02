@@ -1,5 +1,17 @@
 # LightWindow
 
+## 下载安装
+
+**[⬇ 下载 Windows x64 安装包 · v0.3.3（约 5.6 MB）](https://github.com/MaxFantastic/LightWindow/releases/download/v0.3.3/LightWindow-0.3.3-win-x64-Setup.exe)**
+
+[查看更新说明与 SHA-256 校验文件](https://github.com/MaxFantastic/LightWindow/releases/tag/v0.3.3) · [查看全部版本](https://github.com/MaxFantastic/LightWindow/releases)
+
+下载后运行安装包，按向导完成安装即可，无需安装 Rust 或 Node.js。缺少 Microsoft Edge WebView2 Runtime 时，安装器会联网下载安装运行时。
+
+当前为开发者预览版，安装包尚未代码签名。
+
+---
+
 Windows 优先，采用 WebView2、Rust、TypeScript/Svelte。当前为 **M3 插件预览（0.3.3）**，支持独立标签栏、声明式命令和可编辑的本地笔记。每个窗口支持多标签，每次显示一个网页。默认界面采用 VS Code 风格布局，支持浅色和深色主题。原生窗口按钮位于地址栏右侧。插件状态按实例过滤重复广播；[0.3.2 性能诊断](docs/validation/performance-diagnosis-0.3.2.md)保留前版测量结果。
 
 ## 运行
