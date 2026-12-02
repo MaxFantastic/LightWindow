@@ -1,0 +1,9 @@
+{
+  "version": "0.1.0",
+  "minimumBrowserVersion": "0.3.3",
+  "plugins": [
+    { "folder": "todo", "id": "lw.todo", "name": "待办清单" },
+    { "folder": "tab-sessions", "id": "lw.tab-sessions", "name": "标签会话管家" },
+    { "folder": "text-tools", "id": "lw.text-tools", "name": "文本工具箱" }
+  ]
+}

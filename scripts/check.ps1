@@ -1,4 +1,6 @@
 . "$PSScriptRoot\env.ps1"
+& node --test (Join-Path $taskRoot 'tests/plugins/common-tools.test.mjs')
+if ($LASTEXITCODE -ne 0) { throw 'Optional plugin model checks failed' }
 & pnpm --dir ui exec tsc -p ../packages/plugin-sdk/tsconfig.json --noEmit
 if ($LASTEXITCODE -ne 0) { throw 'Plugin SDK checks failed' }
 & pnpm --dir ui check

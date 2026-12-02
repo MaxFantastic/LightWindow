@@ -47,7 +47,9 @@ kind 支持 shell、panel 和 tab-bar。shell 必须将 ui.shell.provide 声明�
 
 内置选区笔记把文字写入插件自己的本地存储。后续关闭面板或重启仍可查看已保存的笔记。
 
-SDK 源码位于 packages/plugin-sdk/src/index.ts。运行 scripts/build-sdk.ps1 生成 dist/index.js 和声明，并复制 sdk.js 到两个示例目录。默认 Svelte 界面直接导入同一 SDK 源码；第三方示例只依赖复制的 SDK。
+SDK 源码位于 packages/plugin-sdk/src/index.ts。运行 scripts/build-sdk.ps1 生成 dist/index.js 和声明，并复制 sdk.js 到示例及常用插件目录。默认 Svelte 界面直接导入同一 SDK 源码；独立插件只依赖复制的 SDK。
+
+[常用插件包](plugins/common-plugins.md) 提供待办、标签会话和文本工具箱，使用现有 0.3.3 API，不增加宿主方法。`packages/plugin-panel` 是其构建时共用的面板样式和生命周期助手，分发时复制进各包，不增加常驻共享运行时。
 
 0.3.2 按订阅实例缓存已成功发送的权限裁剪快照。仅 revision 变化时跳过重复的 state.changed 广播，实际字段变化时仍发送完整快照。revision 继续递增，接收方可观察到跳号。撤销实例时同时释放缓存，state.subscribe 仍立即返回当前状态。
 

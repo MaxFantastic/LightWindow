@@ -10,6 +10,10 @@
 
 当前为开发者预览版，安装包尚未代码签名。
 
+**可选插件：[⬇ 常用插件包 v0.1.0 安装器](https://github.com/MaxFantastic/LightWindow/releases/download/plugins-v0.1.0/LightWindow-Plugins-0.1.0-Setup.exe)** · [ZIP 便携包](https://github.com/MaxFantastic/LightWindow/releases/download/plugins-v0.1.0/LightWindow-Plugins-0.1.0.zip) · [更新说明与校验文件](https://github.com/MaxFantastic/LightWindow/releases/tag/plugins-v0.1.0)
+
+包含待办清单、标签会话管家、文本工具箱，适用于现有 LW 0.3.3。安装器仅展开插件文件；随后在「扩展管理中心」逐个导入文件夹、启用并确认权限。[查看安装步骤](docs/plugins/common-plugins.md)。插件按需运行，浏览器主体保持轻量。
+
 ---
 
 Windows 优先，采用 WebView2、Rust、TypeScript/Svelte。当前为 **M3 插件预览（0.3.3）**，支持独立标签栏、声明式命令和可编辑的本地笔记。每个窗口支持多标签，每次显示一个网页。默认界面采用 VS Code 风格布局，支持浅色和深色主题。原生窗口按钮位于地址栏右侧。插件状态按实例过滤重复广播；[0.3.2 性能诊断](docs/validation/performance-diagnosis-0.3.2.md)保留前版测量结果。
@@ -77,7 +81,15 @@ LightWindow 的象征物是浣熊。常规窗口使用白底徽标，无痕窗�
 
 点击左侧“扩展管理中心”或按 Ctrl+Shift+X 打开宿主插件管理页，填写包含 manifest.json 的文件夹绝对路径并安装。安装后默认停用；启用时原生弹窗确认必需权限。界面插件再点击“应用界面”，工具插件点击“打开工具”。管理页可查看权限、撤销、停用和卸载。
 
-仓库提供两个独立示例：
+另有独立的 **常用插件包 0.1.0**，适用于现有 0.3.3，无需升级浏览器：
+
+- `plugins/todo`：待办清单，支持编辑、完成、搜索、重要程度和到期日期。
+- `plugins/tab-sessions`：命名保存标签会话，搜索、预览、跳过重复网址并恢复。
+- `plugins/text-tools`：离线字数统计、JSON、行整理、URL 参数和 UTF-8 Base64；网页选区逐次授权，不保存输入。
+
+每款可单独安装，打开才创建工具视图，收起即释放。[安装与使用说明](docs/plugins/common-plugins.md) · [验证记录](docs/validation/common-plugins-0.1.0.md)。运行 `scripts/package-plugins.ps1` 可生成插件 ZIP 和独立 Inno Setup 文件安装器；安装器只展开文件，仍由用户在 LW 中导入并确认权限。
+
+仓库另提供两个独立示例：
 
 - plugins/compact-shell：替换整个导航与标签界面，应用后保留现有网页。
 - plugins/notes：按需打开的笔记，SDK 独立存储；默认读取标签会收到拒绝，可另外申请读取标题权限。
@@ -147,8 +159,3 @@ LightWindow 的象征物是浣熊。常规窗口使用白底徽标，无痕窗�
 - [开发路线](docs/development-plan.md)
 
 当前验证平台为 Windows 11 x64。运行 `scripts/check.ps1` 做常规检查，`scripts/check-plugins.ps1` 做真实 WebView2 插件集成验证，`scripts/check-download.ps1` 回归下载。原生测试使用独立数据目录；插件测试的授权由测试夹具设置，不点击用户授权弹窗。当前未完成不可信插件安全审计，其他系统、架构和广泛网站兼容性后续验证。
-
-
-## GitHub 源码归档
-
-本目录对应 0.3.3 源码。构建、上传及归档内容说明见 [GITHUB_UPLOAD.md](GITHUB_UPLOAD.md)。依赖、构建结果和个人资料由 .gitignore 排除。

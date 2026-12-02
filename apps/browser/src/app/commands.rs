@@ -251,6 +251,16 @@ impl App {
         stale: bool,
         read: impl FnOnce() -> std::result::Result<String, String>,
     ) -> std::result::Result<(), String> {
+        self.test_selection_command_for(SELECTION_NOTES, view, stale, read)
+    }
+    #[cfg(test)]
+    pub(super) fn test_selection_command_for(
+        self: &Rc<Self>,
+        plugin: &str,
+        view: u64,
+        stale: bool,
+        read: impl FnOnce() -> std::result::Result<String, String>,
+    ) -> std::result::Result<(), String> {
         let document = {
             let state = self.state.borrow();
             let generation = state.views[&view].view.document_generation();
@@ -267,7 +277,7 @@ impl App {
         let command = self
             .selection_menu_commands()
             .into_iter()
-            .find(|command| command.plugin == SELECTION_NOTES)
+            .find(|command| command.plugin == plugin)
             .unwrap();
         self.run_selection_command(command, document, read)
     }

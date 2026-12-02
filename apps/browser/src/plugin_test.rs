@@ -1346,6 +1346,319 @@ fn install(app: &Rc<App>, path: PathBuf, id: &str) {
         10,
     );
 }
+fn optional_panel(app: &Rc<App>, id: &str) -> u64 {
+    app.show_plugin_panel(id).unwrap();
+    pump_until(|| sidebar_view(app).is_some(), 10);
+    let view = sidebar_view(app).unwrap();
+    pump_until(
+        || {
+            eval(
+                app,
+                view,
+                "document.querySelector('main')?.getAttribute('aria-busy')",
+            ) == json!("false")
+        },
+        10,
+    );
+    view
+}
+fn exercise_common_plugins(
+    app: &Rc<App>,
+    root: &std::path::Path,
+    evidence: &std::path::Path,
+    page: u64,
+) {
+    let baseline = app.state.borrow().views.len();
+    for (folder, id) in [
+        ("todo", "lw.todo"),
+        ("tab-sessions", "lw.tab-sessions"),
+        ("text-tools", "lw.text-tools"),
+    ] {
+        install(app, root.join("plugins").join(folder), id);
+        let record = app.extensions.borrow().as_ref().unwrap().registry.records[id].clone();
+        assert!(!record.enabled);
+        assert!(record.grants.is_empty());
+        registry_fixture_enable(app, id);
+    }
+    assert_eq!(
+        app.state.borrow().views.len(),
+        baseline,
+        "enabled optional plugins stay dormant"
+    );
+    let mut todo = optional_panel(app, "lw.todo");
+    assert_eq!(
+        wire_rpc(app, todo, "tabs.list", json!({}))["error"]["code"],
+        "E_PERMISSION_DENIED"
+    );
+    eval(app,todo,"document.querySelector('#title').value='中文待办 Alpha';document.querySelector('#title').dispatchEvent(new CompositionEvent('compositionstart'));document.querySelector('#task-form').requestSubmit()");
+    let wait = Instant::now();
+    pump_until(|| wait.elapsed() > Duration::from_millis(100), 3);
+    assert_eq!(
+        eval(app, todo, "document.querySelectorAll('#tasks li').length"),
+        0
+    );
+    eval(app,todo,"document.querySelector('#title').dispatchEvent(new CompositionEvent('compositionend'));document.querySelector('#task-form').requestSubmit()");
+    pump_until(
+        || eval(app, todo, "document.querySelectorAll('#tasks li').length") == json!(1),
+        10,
+    );
+    eval(app,todo,"document.querySelector('#tasks .actions button').click();document.querySelector('#title').value='修改后的中文待办';document.querySelector('#priority').value='high';document.querySelector('#task-form').requestSubmit()");
+    pump_until(
+        || {
+            eval(
+                app,
+                todo,
+                "document.querySelector('.task-title')?.textContent",
+            ) == json!("修改后的中文待办")
+        },
+        10,
+    );
+    eval(
+        app,
+        todo,
+        "document.querySelector('#tasks input[type=checkbox]').click()",
+    );
+    pump_until(
+        || eval(app, todo, "document.querySelectorAll('#tasks li').length") == json!(0),
+        10,
+    );
+    let saved = wire_rpc(app, todo, "storage.get", json!({"key":"tasks.v1"}))["result"].clone();
+    assert_eq!(saved["tasks"][0]["done"], true);
+    app.close_library_now();
+    assert!(!app
+        .extensions
+        .borrow()
+        .as_ref()
+        .unwrap()
+        .broker
+        .bindings
+        .contains_key(&todo));
+    todo = optional_panel(app, "lw.todo");
+    assert_eq!(
+        wire_rpc(app, todo, "storage.get", json!({"key":"tasks.v1"}))["result"],
+        saved
+    );
+    eval(app,todo,"document.querySelector('#filter').value='done';document.querySelector('#filter').dispatchEvent(new Event('change'));document.querySelector('#search').value='修改后';document.querySelector('#search').dispatchEvent(new Event('input'))");
+    assert_eq!(
+        eval(app, todo, "document.querySelectorAll('#tasks li').length"),
+        1
+    );
+    let was_dark = app.dark.get();
+    app.set_chrome_theme(if was_dark { "light" } else { "dark" })
+        .unwrap();
+    app.publish();
+    pump_until(
+        || {
+            eval(app, todo, "document.documentElement.dataset.theme")
+                == json!(if was_dark { "light" } else { "dark" })
+        },
+        10,
+    );
+    app.set_chrome_theme(if was_dark { "dark" } else { "light" })
+        .unwrap();
+    app.publish();
+    app.close_library_now();
+    app.extensions
+        .borrow()
+        .as_ref()
+        .unwrap()
+        .registry
+        .storage(
+            "lw.todo",
+            "tasks.v1",
+            Some(json!({"version":99,"tasks":[]})),
+            false,
+        )
+        .unwrap();
+    app.show_plugin_panel("lw.todo").unwrap();
+    pump_until(|| sidebar_view(app).is_some(), 10);
+    todo = sidebar_view(app).unwrap();
+    pump_until(
+        || {
+            eval(
+                app,
+                todo,
+                "document.querySelector('#status')?.dataset.error",
+            ) == json!("true")
+        },
+        10,
+    );
+    assert_eq!(
+        wire_rpc(app, todo, "storage.get", json!({"key":"tasks.v1"}))["result"]["version"],
+        99
+    );
+    assert_eq!(
+        eval(app, todo, "document.querySelector('fieldset').disabled"),
+        true
+    );
+    app.close_library_now();
+    app.extensions
+        .borrow()
+        .as_ref()
+        .unwrap()
+        .registry
+        .storage("lw.todo", "tasks.v1", Some(saved), false)
+        .unwrap();
+
+    crate::dialogs::TEST_ACTION.with(|answer| answer.set(Some(false)));
+    app.test_selection_command_for("lw.text-tools", page, false, || {
+        panic!("denied text tool must not read selection")
+    })
+    .unwrap();
+    assert!(sidebar_view(app).is_none());
+    crate::dialogs::TEST_ACTION.with(|answer| answer.set(Some(true)));
+    app.test_selection_command_for("lw.text-tools", page, false, || Ok("获准的中文选区".into()))
+        .unwrap();
+    pump_until(|| sidebar_view(app).is_some(), 10);
+    let mut text = sidebar_view(app).unwrap();
+    pump_until(
+        || eval(app, text, "document.querySelector('#source')?.value") == json!("获准的中文选区"),
+        10,
+    );
+    assert_eq!(
+        wire_rpc(app, text, "commands.take", json!({}))["result"],
+        Value::Null
+    );
+    assert_eq!(
+        wire_rpc(app, text, "storage.get", json!({"key":"tasks.v1"}))["error"]["code"],
+        "E_PERMISSION_DENIED"
+    );
+    assert_eq!(
+        wire_rpc(app, text, "tabs.list", json!({}))["error"]["code"],
+        "E_PERMISSION_DENIED"
+    );
+    eval(app,text,"document.querySelector('#source').value='{\"中文\":1}';document.querySelector('#source').dispatchEvent(new Event('input'));document.querySelector('#run').click()");
+    pump_until(
+        || {
+            eval(app, text, "document.querySelector('#result').value")
+                == json!("{\n  \"中文\": 1\n}")
+        },
+        10,
+    );
+    eval(app,text,"document.querySelector('#source').value='<script>只是文本</script>';document.querySelector('#operation').value='unique-lines';document.querySelector('#run').click()");
+    pump_until(
+        || {
+            eval(app, text, "document.querySelector('#result').value")
+                == json!("<script>只是文本</script>")
+        },
+        10,
+    );
+    assert_eq!(
+        eval(app, text, "document.querySelectorAll('main script').length"),
+        0
+    );
+    crate::dialogs::TEST_ACTION.with(|answer| answer.set(Some(false)));
+    app.test_selection_command_for("lw.text-tools", page, false, || {
+        panic!("denied selection while text panel open")
+    })
+    .unwrap();
+    assert_eq!(
+        eval(app, text, "document.querySelector('#source').value"),
+        "<script>只是文本</script>"
+    );
+    crate::dialogs::TEST_ACTION.with(|answer| answer.set(Some(true)));
+    app.test_selection_command_for("lw.text-tools", page, false, || Ok("新的获准选区".into()))
+        .unwrap();
+    pump_until(
+        || {
+            eval(
+                app,
+                text,
+                "document.querySelector('#selection-confirm').hidden",
+            ) == json!(false)
+        },
+        10,
+    );
+    assert_eq!(
+        eval(app, text, "document.querySelector('#source').value"),
+        "<script>只是文本</script>"
+    );
+    eval(
+        app,
+        text,
+        "document.querySelector('#replace-selection').click()",
+    );
+    assert_eq!(
+        eval(app, text, "document.querySelector('#source').value"),
+        "新的获准选区"
+    );
+    app.close_library_now();
+    text = optional_panel(app, "lw.text-tools");
+    assert_eq!(
+        eval(app, text, "document.querySelector('#source').value"),
+        ""
+    );
+    app.close_library_now();
+
+    let sessions = optional_panel(app, "lw.tab-sessions");
+    assert_eq!(
+        wire_rpc(app, sessions, "history.list", json!({}))["error"]["code"],
+        "E_PERMISSION_DENIED"
+    );
+    assert_eq!(
+        wire_rpc(app, sessions, "storage.get", json!({"key":"tasks.v1"}))["result"],
+        Value::Null
+    );
+    eval(app,sessions,"document.querySelector('#name').value='我的中文会话';document.querySelector('#save-form').requestSubmit()");
+    pump_until(
+        || {
+            eval(
+                app,
+                sessions,
+                "document.querySelectorAll('#sessions li').length",
+            ) == json!(1)
+        },
+        10,
+    );
+    let count = app.state.borrow().session.tabs.len();
+    eval(
+        app,
+        sessions,
+        "document.querySelector('#sessions button').click()",
+    );
+    pump_until(
+        || {
+            eval(
+                app,
+                sessions,
+                "document.querySelector('#status').textContent",
+            ) == json!("这组网页已经全部打开。")
+        },
+        10,
+    );
+    assert_eq!(app.state.borrow().session.tabs.len(), count);
+    eval(app,sessions,"document.querySelector('#skip-open').checked=false;document.querySelector('#sessions button').click()");
+    pump_until(|| app.state.borrow().session.tabs.len() == count + 1, 10);
+    pump_until(
+        || {
+            eval(
+                app,
+                sessions,
+                "document.querySelector('#restore-controls').hidden",
+            ) == json!(true)
+        },
+        10,
+    );
+    assert_eq!(app.state.borrow().tabs[&1].view, Some(page));
+    assert_eq!(
+        eval(app, page, "document.querySelector('textarea').value"),
+        "未提交的中文"
+    );
+    let extra = app.state.borrow().session.active;
+    assert_ne!(extra, 1);
+    app.close_tab_now(extra).unwrap();
+    app.close_library_now();
+    assert_eq!(app.state.borrow().views.len(), baseline);
+    for id in ["lw.todo", "lw.tab-sessions", "lw.text-tools"] {
+        app.management(Management::Disable { id: id.into() })
+            .unwrap();
+    }
+    assert_eq!(app.state.borrow().views.len(), baseline);
+    std::fs::write(evidence.join("optional-plugin-result.json"),serde_json::to_vec_pretty(&json!({
+        "result":"passed","packVersion":"0.1.0","runtime":app.runtime,
+        "checks":["external-install-default-disabled","enabled-dormant-no-webview","todo-ime-edit-complete-search-persist","todo-corrupt-state-preserved","live-theme","text-local-transform-no-html-execution","selection-denied-never-read","selection-single-delivery-and-replace-consent","text-no-storage-or-tabs-permission","text-ephemeral-on-close","sessions-save-skip-duplicate-restore","sessions-preserve-page-and-draft","storage-isolation","close-and-disable-release-view"]
+    })).unwrap()).unwrap();
+}
 #[test]
 #[ignore = "requires installed WebView2; hidden native plugin integration with isolated fixture grants"]
 fn native_plugins_switch_revoke_and_recover_without_recreating_page() {
@@ -1500,6 +1813,7 @@ fn native_plugins_switch_revoke_and_recover_without_recreating_page() {
     exercise_more_tools(&app, initial_shell, page);
     exercise_tab_bar_plugins(&app, initial_shell, page);
     exercise_selection_notes(&app, initial_shell, page);
+    exercise_common_plugins(&app, &root, &dir, page);
     exercise_tab_organization(&app, initial_shell, page, &dir.join("browser.sqlite3"));
     app.show_library("settings").unwrap();
     let mut settings = 0;

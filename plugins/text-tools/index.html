@@ -1,0 +1,14 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>文本工具箱</title><link rel="stylesheet" href="panel.css">
+<main aria-busy="true"><header><div><h1>文本工具箱</h1><span id="privacy"></span></div><button id="close" aria-label="收起文本工具">×</button></header>
+<p id="status" role="status" aria-live="polite">正在准备工具…</p><fieldset disabled>
+<p class="hint">离线处理，输入不保存。关闭面板会清空文本。网页右键选区需要你逐次确认。</p>
+<label for="source">输入</label><textarea id="source" placeholder="粘贴文字、JSON 或编码文本…" spellcheck="false"></textarea>
+<div id="stats" aria-label="输入统计"></div>
+<div id="selection-confirm" class="confirmation" hidden><p>收到新的获准选区。要替换当前输入吗？</p><div class="actions"><button id="replace-selection">替换输入</button><button id="keep-input">保留当前输入</button></div></div>
+<label for="operation">选择工具</label><select id="operation"><option value="json-pretty">JSON 美化</option><option value="json-minify">JSON 压缩</option><option value="unique-lines">逐行去重（区分大小写）</option><option value="trim-lines">整理空白</option><option value="remove-empty">移除空行</option><option value="url-encode">URL 参数编码</option><option value="url-decode">URL 参数解码</option><option value="base64-encode">Base64 编码（UTF-8）</option><option value="base64-decode">Base64 解码（UTF-8）</option></select>
+<p class="hint">JSON 数值遵循 JavaScript 精度；长整数建议写成字符串。整理空白会去除行尾空白及文本首尾空白。</p>
+<div class="row"><button id="run" class="primary">处理文本</button><button id="clear">清空</button></div>
+<label for="result">结果</label><textarea id="result" readonly spellcheck="false" placeholder="结果显示在这里"></textarea>
+<div class="row"><button id="copy">复制结果</button><button id="use-result">结果放回输入</button></div>
+<footer class="counter">输入上限 128 KiB · 不读取剪贴板或网页正文</footer>
+</fieldset></main><script type="module" src="main.js"></script></html>

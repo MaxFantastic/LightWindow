@@ -1,0 +1,12 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 1,
+  "id": "lw.text-tools",
+  "name": "文本工具箱",
+  "version": "0.1.0",
+  "kind": "panel",
+  "entry": "index.html",
+  "description": "离线字数统计、JSON 整理、逐行去重、URL 参数与 Base64 编解码。输入不保存、不联网；网页选区逐次确认。",
+  "permissions": { "required": ["ui.library", "page.selection.read"] },
+  "commands": [{ "id": "process-selection", "title": "在文本工具箱中处理选区", "context": "page-selection" }]
+}

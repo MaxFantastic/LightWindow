@@ -1,0 +1,11 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 1,
+  "id": "lw.todo",
+  "name": "待办清单",
+  "version": "0.1.0",
+  "kind": "panel",
+  "entry": "index.html",
+  "description": "本机待办：添加、编辑、完成、搜索、优先级和到期标记。按需打开，无后台提醒。",
+  "permissions": { "required": ["storage.local", "ui.library"] }
+}

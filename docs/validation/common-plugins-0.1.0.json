@@ -1,0 +1,207 @@
+{
+  "date": "2026-12-02",
+  "packVersion": "0.1.0",
+  "minimumBrowserVersion": "0.3.3",
+  "nativeResult": "passed",
+  "host": {
+    "version": "0.3.3",
+    "sha256": "B184BBE12CA6F36D29278155B6B2A22F2BE4BDAB12225CAD3C9F66257191820E",
+    "runtime": "149.0.4022.69",
+    "unchanged": true
+  },
+  "checks": {
+    "modelTests": 8,
+    "rustUnitTests": 35,
+    "baseNativeChecks": 72,
+    "optionalNativeChecks": 14,
+    "optionalChecks": [
+      "external-install-default-disabled",
+      "enabled-dormant-no-webview",
+      "todo-ime-edit-complete-search-persist",
+      "todo-corrupt-state-preserved",
+      "live-theme",
+      "text-local-transform-no-html-execution",
+      "selection-denied-never-read",
+      "selection-single-delivery-and-replace-consent",
+      "text-no-storage-or-tabs-permission",
+      "text-ephemeral-on-close",
+      "sessions-save-skip-duplicate-restore",
+      "sessions-preserve-page-and-draft",
+      "storage-isolation",
+      "close-and-disable-release-view"
+    ],
+    "nativeEvidence": ".runtime/plugin-integration/1796192663486",
+    "frozenHostUI": ".runtime/optional-plugin-ui-current.json",
+    "imeScope": "Synthetic composition events in real WebView2; not all third-party IMEs."
+  },
+  "benchmark": {
+    "url": "https://browserbench.org/Speedometer3.0/",
+    "environment": {
+      "os": "Windows 11 x64",
+      "runtime": "149.0.4022.69",
+      "dpi": 144,
+      "capturedMaximizedWindow": "1707x1026 logical px",
+      "profiles": "Separate clean profiles on same reference computer",
+      "foreground": true,
+      "toolsOpen": false,
+      "debuggerAttached": false,
+      "samplerAttached": false
+    },
+    "bare": {
+      "runs": [
+        {
+          "run": 2,
+          "score": 19.8,
+          "plusMinus": 0.85,
+          "profile": ".runtime\\common-plugins-perf-20261202-aacf84a0519f4648adc346e5b1f14ffc/bare-2"
+        }
+      ]
+    },
+    "dormant": {
+      "runs": [
+        {
+          "run": 2,
+          "score": 19.7,
+          "plusMinus": 0.83,
+          "profile": ".runtime\\common-plugins-perf-20261202-aacf84a0519f4648adc346e5b1f14ffc/dormant-2"
+        }
+      ],
+      "enabledPlugins": [
+        "lw.todo",
+        "lw.tab-sessions",
+        "lw.text-tools"
+      ],
+      "createdViewRoles": [
+        "Shell",
+        "Page(1)"
+      ]
+    },
+    "additionalReference": [
+      {
+        "variant": "bare",
+        "run": 1,
+        "score": 20.9,
+        "plusMinus": 0.9
+      }
+    ],
+    "excluded": [
+      {
+        "variant": "dormant",
+        "run": 1,
+        "score": 20.1,
+        "plusMinus": 0.8,
+        "reason": "Computer Use interrupted; foreground and viewport continuity not guaranteed."
+      }
+    ],
+    "assessment": "Paired rerun 19.8 vs 19.7, uncertainty overlaps; no clear regression. Small-sample reference, not proof of equal CPU/memory or active-tool performance.",
+    "rawEvidence": ".runtime\\common-plugins-perf-20261202-aacf84a0519f4648adc346e5b1f14ffc/scores.jsonl"
+  },
+  "pluginFiles": [
+    {
+      "path": "plugins/todo/manifest.json",
+      "sha256": "130C6CD4B1092F0240215C07A97BD8FFEC3B1F14CBFE82B0816BF6BE2EB0166B"
+    },
+    {
+      "path": "plugins/todo/index.html",
+      "sha256": "CE5140A76B03F38791963A7B1A910DA1A7519E688AB851B0C78BCD7E81B5EAF8"
+    },
+    {
+      "path": "plugins/todo/main.js",
+      "sha256": "93E629AB5F6E5A00EEA4D6A7B616061D764D432BD97DABA5D0098CBD2AE54AD5"
+    },
+    {
+      "path": "plugins/todo/model.mjs",
+      "sha256": "24B30C51D3FFC452D97943DF31A742F5AE45CF449F404A6BEDA948BE13B4DA24"
+    },
+    {
+      "path": "plugins/todo/panel.js",
+      "sha256": "AB67966ED865DFBE457E0C2C00BF0DD6B43D02DCF3CFDC3BCE7CD2A2A44014A3"
+    },
+    {
+      "path": "plugins/todo/panel.css",
+      "sha256": "F33FB28C515A567E7464973F391BA40930D41448D66E5B15D61FDDF23D2D75CB"
+    },
+    {
+      "path": "plugins/todo/sdk.js",
+      "sha256": "E2F3973320E75B156ABBF5128B2B4711ABE4EC7CDF1D896374669276AFBBA257"
+    },
+    {
+      "path": "plugins/tab-sessions/manifest.json",
+      "sha256": "C5B0172C0E82D62059978B7E24981E5EEE89A2517B498F0B2EECAA576B3C230A"
+    },
+    {
+      "path": "plugins/tab-sessions/index.html",
+      "sha256": "4150367E7BDF2DC582D595B23AD59A5D32C05F16A3140FC71435195CCC6CBAE2"
+    },
+    {
+      "path": "plugins/tab-sessions/main.js",
+      "sha256": "C8BD8917C932B9D772E57489ACA3C75589D16ABFF21883C139D922E3A96EB881"
+    },
+    {
+      "path": "plugins/tab-sessions/model.mjs",
+      "sha256": "692D8C0A7D68FF3ABD35FFB573CC0FDC7061A8A2D974826C94061BAED04ECEEE"
+    },
+    {
+      "path": "plugins/tab-sessions/panel.js",
+      "sha256": "AB67966ED865DFBE457E0C2C00BF0DD6B43D02DCF3CFDC3BCE7CD2A2A44014A3"
+    },
+    {
+      "path": "plugins/tab-sessions/panel.css",
+      "sha256": "F33FB28C515A567E7464973F391BA40930D41448D66E5B15D61FDDF23D2D75CB"
+    },
+    {
+      "path": "plugins/tab-sessions/sdk.js",
+      "sha256": "E2F3973320E75B156ABBF5128B2B4711ABE4EC7CDF1D896374669276AFBBA257"
+    },
+    {
+      "path": "plugins/text-tools/manifest.json",
+      "sha256": "C32991B72D17D17EF0866E57DC8BD355F91AA0F8D1F18F32AD725391AC005710"
+    },
+    {
+      "path": "plugins/text-tools/index.html",
+      "sha256": "2A72618D7CA92B80018025C008BF2FCBBF73F1075DAB822D2E086395FD4A1B5D"
+    },
+    {
+      "path": "plugins/text-tools/main.js",
+      "sha256": "DE9AB821E1AC05B01AF5F8AAC72BBACB3E4471E648A102151B6D6C84FC4CCF11"
+    },
+    {
+      "path": "plugins/text-tools/model.mjs",
+      "sha256": "218EDFCBF3352B66A9CD9500A87AA0051878FA7C91B7C53C7DA8D860087BD757"
+    },
+    {
+      "path": "plugins/text-tools/panel.js",
+      "sha256": "AB67966ED865DFBE457E0C2C00BF0DD6B43D02DCF3CFDC3BCE7CD2A2A44014A3"
+    },
+    {
+      "path": "plugins/text-tools/panel.css",
+      "sha256": "F33FB28C515A567E7464973F391BA40930D41448D66E5B15D61FDDF23D2D75CB"
+    },
+    {
+      "path": "plugins/text-tools/sdk.js",
+      "sha256": "E2F3973320E75B156ABBF5128B2B4711ABE4EC7CDF1D896374669276AFBBA257"
+    }
+  ],
+  "packaging": {
+    "compiler": "Inno Setup 6.7.3",
+    "result": "passed",
+    "zipEntries": 23,
+    "verifiedPluginFiles": 21,
+    "installExitCode": 0,
+    "uninstallExitCode": 0,
+    "registryRemoved": true,
+    "evidence": ".runtime\\plugin-setup-qa-8e9172e5b2434b2e8459c46587553ba6/result.json",
+    "artifacts": [
+      {
+        "name": "LightWindow-Plugins-0.1.0-Setup.exe",
+        "bytes": 2201012,
+        "sha256": "B2D7B1605F13A297A0A021567529F488825E91BD0273726497BF3CCDA859E5F5"
+      },
+      {
+        "name": "LightWindow-Plugins-0.1.0.zip",
+        "bytes": 28154,
+        "sha256": "36B0EDBF6F810661EE6AA8DBE3127BB0E2FFEB4FF0D07FDF9F7D5F66A8D07E1E"
+      }
+    ]
+  }
+}

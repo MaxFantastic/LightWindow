@@ -1,0 +1,11 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 1,
+  "id": "lw.tab-sessions",
+  "name": "标签会话管家",
+  "version": "0.1.0",
+  "kind": "panel",
+  "entry": "index.html",
+  "description": "将一组网页保存为命名会话，搜索并重新打开，跳过已打开的网址。保留当前标签，不自动关闭网页。",
+  "permissions": { "required": ["storage.local", "tabs.read", "tabs.url.read", "tabs.create", "tabs.activate", "ui.library"] }
+}
