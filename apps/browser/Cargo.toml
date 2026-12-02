@@ -1,0 +1,18 @@
+[package]
+name = "light-browser"
+version.workspace = true
+edition.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+browser-core = { path = "../../crates/browser-core" }
+plugin-host = { path = "../../crates/plugin-host" }
+engine-webview2 = { path = "../../crates/engine-webview2" }
+windows.workspace = true
+webview2-com.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+url.workspace = true
+rusqlite = { version = "=0.41.1", features = ["bundled"] }
+

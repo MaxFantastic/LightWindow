@@ -1,0 +1,23 @@
+{
+  "date": "2026-11-05",
+  "url": "https://browserbench.org/Speedometer3.0/",
+  "environment": {
+    "os": "Windows 11 25H2 (26200.7922)",
+    "cpu": "Intel Core i9-13980HX",
+    "window": "Maximized, same display at 144 DPI, one tab, default settings",
+    "profiles": "Separate clean profile for each executable"
+  },
+  "baseline": {
+    "version": "0.2.9",
+    "sha256": "154F20A29CC1314F805DF14AFEE6EE27ECFD0EC7266F5DA3E24F7315E142BD08",
+    "runtime": "149.0.4022.69",
+    "runs": [{ "score": 22.2, "plusMinus": 0.96 }]
+  },
+  "candidate": {
+    "version": "0.2.10",
+    "sha256": "E00376DB9AB4612447FFCE488045C809C873DD42C3888FDC4597E5A54B66DD35",
+    "runtime": "149.0.4022.69",
+    "runs": [{ "score": 21.8, "plusMinus": 0.81 }]
+  },
+  "assessment": "The candidate is 0.4 points lower in this comparison. The reported ranges overlap, and one complete run per version provides a reference rather than evidence of a reproducible regression."
+}

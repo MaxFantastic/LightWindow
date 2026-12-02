@@ -1,0 +1,22 @@
+{
+  "manifestVersion": 1,
+  "id": "demo.compact-shell",
+  "name": "Compact · 极简界面",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "kind": "shell",
+  "entry": "index.html",
+  "permissions": {
+    "required": [
+      "ui.shell.provide",
+      "tabs.read",
+      "tabs.url.read",
+      "tabs.create",
+      "tabs.activate",
+      "tabs.close",
+      "tabs.navigate"
+    ],
+    "optional": []
+  },
+  "description": "独立 HTML + SDK 实现的第二套界面，用于验证整套界面可替换。"
+}

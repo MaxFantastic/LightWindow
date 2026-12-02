@@ -1,0 +1,32 @@
+{
+  "manifestVersion": 1,
+  "id": "builtin.default-shell",
+  "name": "默认界面 · Code",
+  "version": "0.2.8",
+  "apiVersion": 1,
+  "kind": "shell",
+  "entry": "index.html",
+  "description": "随浏览器提供的默认界面与恢复副本，使用公开插件协议。",
+  "permissions": {
+    "required": [
+      "tabs.read",
+      "tabs.url.read",
+      "tabs.create",
+      "tabs.activate",
+      "tabs.close",
+      "tabs.navigate",
+      "bookmarks.read",
+      "bookmarks.write",
+      "history.read",
+      "history.clear",
+      "downloads.read",
+      "downloads.manage",
+      "ui.library",
+      "ui.shell.provide",
+      "storage.local"
+    ],
+    "optional": []
+  },
+  "chromeLayout": "activity-bar",
+  "newTabPage": true
+}

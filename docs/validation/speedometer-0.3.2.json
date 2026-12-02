@@ -1,0 +1,32 @@
+{
+  "date": "2026-11-05",
+  "url": "https://browserbench.org/Speedometer3.0/",
+  "environment": {
+    "os": "Windows 11 25H2 (26200.7922)",
+    "cpu": "Intel Core i9-13980HX",
+    "window": "Maximized, same display at 144 DPI, one tab, default settings",
+    "profiles": "Separate clean profile for every run; no debugger or CPU sampler during scored runs"
+  },
+  "baseline": {
+    "version": "0.3.1",
+    "sha256": "22FC4134BAC7AC1AD02A064D81A7973E55A0D470C4A282B3902F13AA12728326",
+    "runtime": "149.0.4022.69",
+    "runs": [
+      { "score": 20.5, "plusMinus": 0.90 },
+      { "score": 19.9, "plusMinus": 0.65 },
+      { "score": 20.9, "plusMinus": 1.1 },
+      { "score": 21.5, "plusMinus": 0.79 }
+    ]
+  },
+  "candidate": {
+    "version": "0.3.2",
+    "sha256": "15F99B68951E82E8B581CC5F154442872899EC82705271F5FEB7E0B44BFCCACF",
+    "runtime": "149.0.4022.69",
+    "runs": [
+      { "score": 21.4, "plusMinus": 0.69 },
+      { "score": 21.3, "plusMinus": 0.75 },
+      { "score": 21.6, "plusMinus": 0.71 }
+    ]
+  },
+  "assessment": "Median 20.7 -> 21.4. The fourth baseline run was interleaved between candidate runs 1 and 2 and scored 21.5, close to the candidate. Desktop conditions varied, the samples are small, and reported ranges overlap. This is evidence against an obvious regression, not proof of a causal score improvement. See performance-diagnosis-0.3.2.md for separate shell-message and CPU measurements."
+}

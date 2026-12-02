@@ -1,0 +1,41 @@
+{
+  "date": "2026-11-07",
+  "url": "https://browserbench.org/Speedometer3.0/",
+  "environment": {
+    "profiles": "Separate clean profile per run; no debugger or CPU sampler; normal desktop background applications left unchanged",
+    "cpu": "Intel Core i9-13980HX",
+    "os": "Windows 11 25H2 (26200.7922)",
+    "window": "Maximized, same display at 144 DPI, one tab, closed sidebar"
+  },
+  "baseline": {
+    "sha256": "15F99B68951E82E8B581CC5F154442872899EC82705271F5FEB7E0B44BFCCACF",
+    "runtime": "149.0.4022.69",
+    "runs": [
+      {
+        "plusMinus": 0.89,
+        "score": 19.5
+      },
+      {
+        "plusMinus": 0.73,
+        "score": 20.4
+      }
+    ],
+    "version": "0.3.2"
+  },
+  "candidate": {
+    "sha256": "B184BBE12CA6F36D29278155B6B2A22F2BE4BDAB12225CAD3C9F66257191820E",
+    "runtime": "149.0.4022.69",
+    "runs": [
+      {
+        "plusMinus": 0.73,
+        "score": 20.3
+      },
+      {
+        "plusMinus": 0.65,
+        "score": 20.3
+      }
+    ],
+    "version": "0.3.3"
+  },
+  "assessment": "Median 19.95 -> 20.3. Two completed runs per final executable; small samples and overlapping reported ranges. No obvious regression observed, not evidence of a causal performance gain. A separate intermediate build scored 20.3 +/- 0.80 before adding the explicit private-window data-lifetime notice; retained in raw scores but excluded from final binary comparison."
+}

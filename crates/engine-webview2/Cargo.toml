@@ -1,0 +1,10 @@
+[package]
+name = "engine-webview2"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+windows.workspace = true
+webview2-com.workspace = true
+

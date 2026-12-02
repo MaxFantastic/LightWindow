@@ -1,0 +1,20 @@
+{
+  "checks": [
+    "worker-install-disabled",
+    "required-grant-check",
+    "dormant-no-webview",
+    "sdk-roundtrip",
+    "permission-denied",
+    "url-redaction",
+    "optional-revoke-closes-instance",
+    "storage-survives-instance",
+    "two-plugin-isolation",
+    "shell-switch",
+    "failed-handshake-keeps-old",
+    "disable-shell-fallback",
+    "startup-shell-fallback"
+  ],
+  "pageViewPreserved": 2,
+  "result": "passed",
+  "runtime": "149.0.4022.69"
+}

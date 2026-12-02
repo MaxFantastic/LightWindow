@@ -1,0 +1,33 @@
+{
+  "checks": [
+    "worker-install-disabled",
+    "required-grant-check",
+    "dormant-no-webview",
+    "sdk-roundtrip",
+    "permission-denied",
+    "url-redaction",
+    "optional-revoke-closes-instance",
+    "storage-survives-instance",
+    "two-plugin-isolation",
+    "shell-switch",
+    "failed-handshake-keeps-old",
+    "disable-shell-fallback",
+    "startup-shell-fallback",
+    "activity-region-hit-mask",
+    "live-theme-settings",
+    "theme-survives-rebuild",
+    "panel-cannot-change-native-theme",
+    "home-current-tab",
+    "corrupt-preferences-keep-ui-usable",
+    "native-child-sidebar",
+    "sidebar-toggle-releases-view",
+    "page-width-restores",
+    "tab-row-aligns-with-page",
+    "surface-switch-keeps-dock",
+    "manager-authority-isolated",
+    "rapid-collapse-cancels-load"
+  ],
+  "pageViewPreserved": 2,
+  "result": "passed",
+  "runtime": "149.0.4022.69"
+}

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>笔记 · LightWindow</title>
+<link rel="stylesheet" href="style.css">
+<main aria-busy="true">
+  <header><div><h1>笔记</h1><span class="badge">仅保存在本机</span></div><button id="close" type="button" aria-label="收起笔记">×</button></header>
+  <div class="toolbar">
+    <button id="new" class="primary" disabled>＋ 新建笔记</button>
+    <details id="export-menu"><summary>导出⌄</summary><div class="export-options">
+      <button data-export="markdown" data-scope="all">全部笔记 · Markdown</button>
+      <button data-export="json" data-scope="all">全部笔记 · JSON</button>
+      <button data-export="markdown" data-scope="one">当前笔记 · Markdown</button>
+      <button data-export="json" data-scope="one">当前笔记 · JSON</button>
+    </div></details>
+  </div>
+  <p id="status" role="status" aria-live="polite">正在读取本地笔记…</p>
+  <section id="library" aria-label="笔记列表">
+    <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="搜索标题或正文" aria-label="搜索笔记" maxlength="128" disabled></label>
+    <p id="empty" class="hint" hidden>还没有笔记。点击「新建笔记」开始记录。</p>
+    <ul id="notes" aria-label="已保存的笔记"></ul>
+    <nav class="pagination" aria-label="笔记分页"><button id="previous" disabled>上一页</button><span id="page"></span><button id="next" disabled>下一页</button></nav>
+  </section>
+  <section id="editor" aria-label="编辑笔记" hidden>
+    <button id="back" class="text-button">← 返回列表</button>
+    <label for="title">标题</label><input id="title" maxlength="128" placeholder="未命名笔记" autocomplete="off">
+    <label for="text">正文</label><textarea id="text" placeholder="写下想记住的事…" spellcheck="false"></textarea>
+    <div class="editor-meta"><time id="edited-at"></time><span id="length"></span></div>
+    <div class="editor-actions"><button id="save" class="primary">保存 <kbd>Ctrl+S</kbd></button><button id="delete" class="danger">删除笔记</button></div>
+    <div id="delete-confirm" class="confirmation" hidden><p>确定删除这篇笔记？此操作无法撤销。</p><button id="cancel-delete">取消</button><button id="confirm-delete" class="danger">确认删除</button></div>
+    <p class="hint">输入时自动保存。仅在显示「已保存」后，修改才已写入本机。</p>
+  </section>
+  <footer class="storage-footer"><span id="usage"></span><p>网页选区每次都需确认；搜索与编辑不读取网页。</p></footer>
+</main>
+<script type="module" src="main.js"></script>
+</html>
+

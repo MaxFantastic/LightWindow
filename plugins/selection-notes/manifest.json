@@ -1,0 +1,14 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 1,
+  "id": "builtin.selection-notes",
+  "name": "选区笔记",
+  "version": "0.2.0",
+  "kind": "panel",
+  "entry": "index.html",
+  "description": "本地笔记：编辑、自动保存、搜索和 Markdown/JSON 导出；读取网页选区仍需逐次确认。",
+  "permissions": { "required": ["page.selection.read", "storage.local", "ui.library", "files.export"] },
+  "commands": [
+    { "id": "save-selection", "title": "保存选区到笔记", "context": "page-selection" }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 1,
+  "id": "builtin.vertical-tabs",
+  "name": "垂直标签栏",
+  "version": "0.1.0",
+  "kind": "tab-bar",
+  "description": "在左侧活动栏旁排列标签，支持固定和拖拽重排。",
+  "tabLayout": "vertical",
+  "permissions": { "required": ["ui.tabs.provide"] }
+}

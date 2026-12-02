@@ -1,0 +1,42 @@
+{
+  "date": "2026-10-31",
+  "platform": "Windows x64 build 26200, DPI 144",
+  "tabs": {
+    "created": 10,
+    "closedAndReopened": true,
+    "restored": 10,
+    "startupLoadedPages": 1,
+    "backgroundUnloaded": true,
+    "dirtyInputPreserved": true
+  },
+  "nativeRecovery": {
+    "shellHangInjected": true,
+    "shellRebuilt": true,
+    "pageAndInputPreserved": true
+  },
+  "library": {
+    "bookmarkAdded": true,
+    "bookmarkRenamedTo": "M1 验证书签",
+    "renamedValueReadFromSQLite": true,
+    "historyCleared": true,
+    "bookmarkUnaffectedByHistoryClear": true,
+    "bookmarkRenamedValueSurvivedRestart": true,
+    "bookmarkDeletion": true,
+    "finishedDownloadRecordsCleared": true
+  },
+  "checks": {
+    "svelteErrors": 0,
+    "svelteWarnings": 0,
+    "clippyWarnings": 0,
+    "nativeDownloadIntegrationPassed": true,
+    "unitTestsPassed": 14
+  },
+  "note": "14 项常规测试与 1 项另外执行的真实 WebView2 集成测试通过；下载细节见 m1-download-integrity.json。",
+  "finalState": {
+    "tabs": 1,
+    "url": "about:blank",
+    "bookmarks": 0,
+    "history": 0,
+    "downloads": 0
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "manifestVersion": 1,
+  "id": "demo.notes",
+  "name": "Notes · 随手记",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "kind": "panel",
+  "entry": "index.html",
+  "permissions": {
+    "required": [
+      "storage.local"
+    ],
+    "optional": [
+      "tabs.read",
+      "tabs.url.read"
+    ]
+  },
+  "description": "按需打开的工具面板。内容保存在插件专属存储中；读取标签信息需另行授权。"
+}

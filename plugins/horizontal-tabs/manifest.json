@@ -1,0 +1,11 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 1,
+  "id": "builtin.horizontal-tabs",
+  "name": "横向标签栏",
+  "version": "0.1.0",
+  "kind": "tab-bar",
+  "description": "在网页上方排列标签，支持固定和拖拽重排。",
+  "tabLayout": "horizontal",
+  "permissions": { "required": ["ui.tabs.provide"] }
+}
