@@ -6,6 +6,7 @@
  let {mode,brandIcon,privateWindow}:{mode:'settings'|'profile';brandIcon:string;privateWindow:boolean}=$props();
  let config=$state(defaults()),homepage=$state(''),engine=$state('bing'),name=$state('');
  let status=$state(''),busy=$state(true),category=$state(''),query=$state(''),resetPending=$state(false),info=$state<BrowserInfo|null>(null);
+ let updateResult=$state<{currentVersion:string;latestVersion:string;hasUpdate:boolean;releaseName:string;url:string}|null>(null);
  const categories=[
   {id:'profile',icon:'user',title:'本地用户',description:'显示名称与本机资料'},
   {id:'appearance',icon:'sun',title:'外观',description:'浅色 / 深色主题、网页缩放、侧栏宽度'},
@@ -38,6 +39,12 @@
  async function chooseFolder(){
   busy=true;status='';try{const selected=await browser.request<BrowserInfo|null>('host.settings.chooseDownloadFolder');if(selected){info=selected;config=await loadPreferences();status='下载位置已保存';}else{status='保存位置未更改';}}catch(e){status=(e as Error).message;}finally{busy=false;}
  }
+ async function clearSiteData(){
+  busy=true;status='';try{const res=await browser.request<{cleared:boolean}>('host.privacy.clearSiteData');status=res?.cleared?'网站 Cookie、缓存和站点存储已清除':'已取消清除网站数据';}catch(e){status=(e as Error).message;}finally{busy=false;}
+ }
+ async function checkUpdates(){
+  busy=true;status='';updateResult=null;try{const res=await browser.request<{currentVersion:string;latestVersion:string;hasUpdate:boolean;releaseName:string;url:string}>('host.app.checkUpdates');updateResult=res;status=res.hasUpdate?`发现新版本 v${res.latestVersion}`:`当前 v${res.currentVersion} 已是最新版本`;}catch(e){status='检查更新失败：'+(e as Error).message;}finally{busy=false;}
+ }
 </script>
 <div class="preferences settings-workbench">
  {#if mode==='profile'}
@@ -66,6 +73,7 @@
    <form class="setting-section" onsubmit={e=>{e.preventDefault();saveHome();}}><label for="homepage">主页地址</label><input id="homepage" bind:value={homepage} spellcheck="false" placeholder="about:blank 或 https://example.com"/><p class="setting-note">主页按钮在当前标签打开此地址；选择“打开主页”时也使用此地址。</p><button class="primary" disabled={busy}>保存主页</button></form>
   {:else if category==='privacy'}
    <section class="setting-section">{#if privateWindow}<p class="setting-note">无痕窗口不会记录浏览历史。</p>{:else}<label class="setting-toggle"><span><strong>记录浏览历史</strong><small>关闭后停止新增记录，已有历史保持不变。</small></span><input type="checkbox" checked={config.recordHistory} disabled={busy} onchange={e=>save({recordHistory:e.currentTarget.checked})}/></label><div class="setting-actions"><button onclick={()=>send('library',{panel:'history'})}>查看历史记录</button><button onclick={()=>send('clear_history')}>清除浏览历史</button></div>{/if}</section>
+   <section class="setting-section"><h3>清除网站数据</h3><p>清除网站 Cookie、缓存、本地存储和 Service Worker；书签、历史记录和插件设置保留。</p><button disabled={busy} onclick={clearSiteData}>清除网站数据…</button></section>
    <section class="setting-section"><h3>网站与扩展权限</h3><p>网站的相机、麦克风等请求由浏览引擎提示。自有插件的权限可在扩展管理中查看和撤销。</p><button onclick={()=>send('plugins')}>管理扩展权限</button></section>
   {:else if category==='performance'}
    <section class="setting-section"><label for="tab-budget">保留的网页视图数量</label><select id="tab-budget" value={config.liveTabBudget} disabled={busy} onchange={e=>save({liveTabBudget:Number(e.currentTarget.value)})}>{#each [1,2,3,4,5,6] as n}<option value={n}>{n} 个{n===3?'（默认）':''}</option>{/each}</select><p class="setting-note">数量越少，内存占用通常越低；再次切换到已卸载标签时需要重新加载。这是软限制，会优先保留有未提交输入、正在播放媒体或下载的页面。</p></section>
@@ -73,11 +81,11 @@
    <section class="setting-section"><h3>下载保存位置</h3><p class="setting-path download-location">{info?.downloadsFolder??'正在读取…'}</p><p class="setting-note">选择文件夹后自动保存，下次启动继续使用。仅影响新下载。</p><div class="setting-actions"><button class="primary" disabled={busy} onclick={chooseFolder}>选择文件夹…</button><button disabled={busy} onclick={()=>send('open_downloads_folder')}>打开文件夹</button></div><button class="plain reset-download-folder" disabled={busy||!config.downloadDirectory} onclick={()=>save({downloadDirectory:''},'已恢复默认下载位置')}>使用默认下载位置</button></section><section class="setting-section"><button onclick={()=>send('library',{panel:'downloads'})}>打开下载管理</button></section>
   {:else if category==='accessibility'}
    <section class="setting-section"><label class="setting-toggle"><span><strong>减少界面动画</strong><small>停用浏览器界面中的加载旋转等动画。</small></span><input type="checkbox" checked={config.reducedMotion} disabled={busy} onchange={e=>save({reducedMotion:e.currentTarget.checked})}/></label></section>
-   <section class="setting-section"><h3>键盘操作</h3><dl class="setting-shortcuts"><dt>地址栏</dt><dd>Ctrl+L</dd><dt>快捷搜索</dt><dd>Ctrl+K</dd><dt>新建标签</dt><dd>Ctrl+T</dd><dt>收起当前面板</dt><dd>Esc</dd><dt>原生恢复</dt><dd>F12</dd></dl><button onclick={()=>choose('appearance')}>调整网页缩放</button></section>
+   <section class="setting-section"><h3>键盘操作</h3><dl class="setting-shortcuts"><dt>地址栏</dt><dd>Ctrl+L</dd><dt>命令与快捷跳转</dt><dd>Ctrl+K</dd><dt>新建标签</dt><dd>Ctrl+T</dd><dt>切换第 1–9 个标签</dt><dd>Ctrl+1~9</dd><dt>网页缩放 / 重置</dt><dd>Ctrl+± / Ctrl+0</dd><dt>收起当前面板</dt><dd>Esc</dd><dt>原生恢复</dt><dd>F12</dd></dl><button onclick={()=>choose('appearance')}>调整网页缩放</button></section>
   {:else if category==='reset'}
    <section class="setting-section"><h3>恢复默认偏好</h3><p>恢复主题、主页、搜索引擎、启动方式、侧栏宽度、网页缩放、历史记录开关、内存和下载位置。</p><p class="setting-note">保留书签、已有历史、下载文件、打开的标签、用户名称及插件授权。</p>{#if resetPending}<p>确定恢复这些设置？</p><div class="setting-actions"><button class="primary" disabled={busy} onclick={reset}>确认恢复</button><button onclick={()=>resetPending=false}>取消</button></div>{:else}<button disabled={busy} onclick={()=>resetPending=true}>恢复默认设置…</button>{/if}</section>
   {:else if category==='about'}
-   <section class="setting-section"><div class="about-mark"><img src={brandIcon} alt="LightWindow" width="46" height="46"/><div><h3>LightWindow</h3><p>版本 {info?.version??'…'} · Windows</p></div></div><dl class="about-details"><dt>网页引擎</dt><dd>Microsoft Edge WebView2</dd><dt>运行时版本</dt><dd>{info?.runtime??'正在读取…'}</dd><dt>界面语言</dt><dd>简体中文</dd></dl><p class="setting-note">Rust 宿主 · 自有插件体系</p></section>
+   <section class="setting-section"><div class="about-mark"><img src={brandIcon} alt="LightWindow" width="46" height="46"/><div><h3>LightWindow</h3><p>版本 {info?.version??'…'} · Windows</p></div></div><dl class="about-details"><dt>网页引擎</dt><dd>Microsoft Edge WebView2</dd><dt>运行时版本</dt><dd>{info?.runtime??'正在读取…'}</dd><dt>界面语言</dt><dd>简体中文</dd></dl><p class="setting-note">Rust 宿主 · 自有插件体系</p><div class="setting-actions"><button class="primary" disabled={busy} onclick={checkUpdates}>{busy?'正在检查…':'检查 GitHub 更新'}</button>{#if updateResult?.hasUpdate}<button onclick={()=>send('open_link',{url:updateResult!.url})}>查看 v{updateResult.latestVersion} 发布页</button>{/if}</div></section>
   {/if}
  {/if}
  <p class="preference-status" role="status">{status}</p>

@@ -1731,6 +1731,8 @@ fn native_plugins_switch_revoke_and_recover_without_recreating_page() {
         clock: 0,
         focused: Role::Page(1),
         library: initial.library,
+        library_ver: 0,
+        library_cache: snapshot::LibraryCache::default(),
         panel: "bookmarks".into(),
         sidebar: None,
         recovery: None,

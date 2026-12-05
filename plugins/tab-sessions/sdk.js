@@ -41,7 +41,7 @@ export class BrowserClient {
             return Promise.reject(new BrowserError('E_QUOTA', '最多 32 个在途请求'));
         const requestId = 'r' + (++this.seq).toString(36);
         return new Promise((resolve, reject) => {
-            const timer = setTimeout(() => { this.pending.delete(requestId); reject(new BrowserError('E_TIMEOUT', '宿主请求超时')); }, method === 'host.settings.chooseDownloadFolder' || method === 'storage.documents.export' ? 0x7fffffff : method === 'permissions.request' || method === 'page.selection' ? 120000 : 5000);
+            const timer = setTimeout(() => { this.pending.delete(requestId); reject(new BrowserError('E_TIMEOUT', '宿主请求超时')); }, method === 'host.settings.chooseDownloadFolder' || method === 'storage.documents.export' || method === 'host.privacy.clearSiteData' ? 0x7fffffff : method === 'permissions.request' || method === 'page.selection' ? 120000 : method === 'net.fetch' || method === 'host.app.checkUpdates' ? 20000 : 5000);
             this.pending.set(requestId, { resolve, reject, timer });
             this.transport.postMessage({ protocolVersion: 1, requestId, method, params });
         });

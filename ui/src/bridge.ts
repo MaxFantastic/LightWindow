@@ -1,14 +1,16 @@
 
 import { browser } from '../../packages/plugin-sdk/src/index';
 export { browser };
-export interface Tab { id:number; url?:string; title:string; pinned?:boolean; loading:boolean; sleeping:boolean; protected:boolean }
+export interface Tab { id:number; url?:string; title:string; pinned?:boolean; favicon?:string; audible?:boolean; muted?:boolean; loading:boolean; sleeping:boolean; protected:boolean }
 export interface Link { id:number; url:string; title:string; time:number }
+export interface PanelPlugin { id:string; name:string; description:string; pinned:boolean }
 export interface Download { id:number; url:string; name:string; received:number; total:number; status:string; time:number; canResume:boolean; reason:number }
 export interface HostState {
  newTabVisible?:boolean;privateWindow?:boolean;reducedMotion?:boolean;sidebarClosing?:boolean;
  tabBarPlugin?:string|null;verticalTabs?:boolean;verticalTabsWidth?:number;
  sidebarWidth?:number;surface?:string;theme?:string; active:number; tabs:Tab[]; url:string; canBack:boolean; canForward:boolean; loading:boolean; error:string|null;
  bookmarked:boolean; panel:string; bookmarks:Link[]; history:Link[]; downloads:Download[]; downloadsFolder:string;
+ panelPlugins?:PanelPlugin[];
  message:string; loadedTabs:number; liveTabBudget:number; revision:number;
 }
 const methods:Record<string,string>={

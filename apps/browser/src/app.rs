@@ -74,6 +74,9 @@ struct TabState {
     actual_url: String,
     virtual_history: bool,
     focus_on_create: bool,
+    favicon: Option<String>,
+    audible: bool,
+    muted: bool,
 }
 impl Default for TabState {
     fn default() -> Self {
@@ -90,6 +93,9 @@ impl Default for TabState {
             actual_url: String::new(),
             virtual_history: false,
             focus_on_create: false,
+            favicon: None,
+            audible: false,
+            muted: false,
         }
     }
 }
@@ -104,6 +110,8 @@ struct State {
     clock: u64,
     focused: Role,
     library: Library,
+    library_ver: u64,
+    library_cache: snapshot::LibraryCache,
     panel: String,
     sidebar: Option<HWND>,
     recovery: Option<HWND>,
@@ -341,6 +349,8 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
         clock: 0,
         focused: Role::Shell,
         library: initial.library,
+        library_ver: 0,
+        library_cache: snapshot::LibraryCache::default(),
         panel: "bookmarks".into(),
         sidebar: None,
         recovery: None,
@@ -503,6 +513,7 @@ impl App {
                     }
                     lib.downloads.sort_by_key(|d| std::cmp::Reverse(d.id));
                     s.library = lib;
+                    s.library_ver = s.library_ver.wrapping_add(1);
                 }
             }
         }
@@ -546,6 +557,11 @@ impl App {
                 let messaging = view.messaging_enabled()?;
                 if matches!(role, Role::Page(_)) {
                     self.apply_page_settings(&view);
+                    if let Role::Page(tab) = role {
+                        if self.state.borrow().tabs.get(&tab).is_some_and(|t| t.muted) {
+                            let _ = view.set_muted(true);
+                        }
+                    }
                     if !self.private && self.extensions.borrow().is_some() {
                         let weak = Rc::downgrade(self);
                         if let Err(error) = view.add_selection_menu(move || {
@@ -688,6 +704,11 @@ impl App {
                             if let Some(t) = s.tabs.get_mut(&tab) {
                                 t.actual_url = url.clone();
                                 traversal = t.traverse.take();
+                                if url == NEW_TAB {
+                                    t.favicon = None;
+                                    t.audible = false;
+                                    t.muted = false;
+                                }
                             }
                             if let Some(record) = s.session.tabs.iter_mut().find(|t| t.id == tab) {
                                 record.commit(url, traversal);
@@ -695,6 +716,21 @@ impl App {
                             drop(s);
                             self.checkpoint();
                             self.resize();
+                        }
+                    }
+                    EventKind::Favicon(favicon) => {
+                        if let Role::Page(tab) = role {
+                            if let Some(t) = self.state.borrow_mut().tabs.get_mut(&tab) {
+                                t.favicon = favicon;
+                            }
+                        }
+                    }
+                    EventKind::Audio { playing, muted } => {
+                        if let Role::Page(tab) = role {
+                            if let Some(t) = self.state.borrow_mut().tabs.get_mut(&tab) {
+                                t.audible = playing;
+                                t.muted = muted;
+                            }
                         }
                     }
                     EventKind::Title(title) => {
@@ -955,260 +991,6 @@ impl App {
             },
         )
     }
-    fn ensure_page(self: &Rc<Self>, id: u64) -> Result<()> {
-        if self.defers_blank_page()
-            && self
-                .state
-                .borrow()
-                .session
-                .tabs
-                .iter()
-                .any(|t| t.id == id && t.url == NEW_TAB)
-        {
-            return Ok(());
-        }
-        let s = self.state.borrow();
-        if s.env_web.is_none()
-            || !s.tabs.contains_key(&id)
-            || s.tabs[&id].view.is_some()
-            || s.pending.values().any(|r| *r == Role::Page(id))
-        {
-            return Ok(());
-        }
-        drop(s);
-        self.create(Role::Page(id))
-    }
-    fn activate(self: &Rc<Self>, id: u64) -> Result<()> {
-        let old = {
-            let mut s = self.state.borrow_mut();
-            if !s.tabs.contains_key(&id) {
-                return Ok(());
-            }
-            let old = s.session.active;
-            if old != id {
-                s.pending.retain(|_, r| *r != Role::Page(old));
-            }
-            s.session.active = id;
-            s.clock += 1;
-            let tick = s.clock;
-            if let Some(t) = s.tabs.get_mut(&id) {
-                t.last_use = tick;
-            }
-            old
-        };
-        if old != id {
-            self.probe_background_tab(old);
-        }
-        self.ensure_page(id)?;
-        self.resize();
-        self.focus_role(Role::Page(id));
-        self.checkpoint();
-        Ok(())
-    }
-    fn probe_background_tab(&self, tab: u64) {
-        let (view, generation) = {
-            let mut state = self.state.borrow_mut();
-            if state.session.active == tab {
-                return;
-            }
-            let Some(runtime) = state.tabs.get_mut(&tab) else {
-                return;
-            };
-            let Some(view) = runtime.view else {
-                return;
-            };
-            // Keep the view until the asynchronous check of its current page completes.
-            runtime.protected = true;
-            runtime.cache_probe = runtime.cache_probe.wrapping_add(1);
-            (view, runtime.cache_probe)
-        };
-        if let Some(slot) = self.state.borrow().views.get(&view) {
-            let _ = slot
-                .view
-                .evaluate(PROTECTION, &format!("cache_protection:{generation}"));
-        }
-    }
-    fn new_tab(self: &Rc<Self>, url: String) -> Result<()> {
-        let id = {
-            let mut s = self.state.borrow_mut();
-            if s.session.tabs.len() >= MAX_TABS {
-                s.message = "标签数量已达到上限".into();
-                return Ok(());
-            }
-            let id = s.session.next_id;
-            s.session.next_id += 1;
-            s.session.tabs.push(TabRecord::new(id, url));
-            s.tabs.insert(id, TabState::default());
-            id
-        };
-        self.activate(id)?;
-        self.journal.record("tab_created", json!({"tabId":id}));
-        Ok(())
-    }
-    fn close_tab(self: &Rc<Self>, id: u64) -> Result<()> {
-        let s = self.state.borrow();
-        let view = s
-            .tabs
-            .get(&id)
-            .and_then(|t| t.view)
-            .and_then(|v| s.views.get(&v));
-        let blank = s
-            .session
-            .tabs
-            .iter()
-            .find(|t| t.id == id)
-            .is_none_or(|t| t.url == NEW_TAB);
-        if let Some(v) = view.filter(|_| !blank) {
-            v.view.evaluate(PROTECTION, "close_check")?;
-            return Ok(());
-        }
-        drop(s);
-        self.close_tab_now(id)
-    }
-    fn close_tab_now(self: &Rc<Self>, id: u64) -> Result<()> {
-        let (old, next) = {
-            let mut s = self.state.borrow_mut();
-            let Some(index) = s.session.tabs.iter().position(|t| t.id == id) else {
-                return Ok(());
-            };
-            let t = s.session.tabs.remove(index);
-            s.session.closed.insert(0, t);
-            s.session.closed.truncate(10);
-            let view = s
-                .tabs
-                .remove(&id)
-                .and_then(|t| t.view)
-                .and_then(|v| s.views.remove(&v));
-            s.pending.retain(|_, r| *r != Role::Page(id));
-            if s.session.tabs.is_empty() {
-                let n = s.session.next_id;
-                s.session.next_id += 1;
-                s.session.tabs.push(TabRecord::new(n, NEW_TAB.into()));
-                s.tabs.insert(n, TabState::default());
-            }
-            if s.session.active == id {
-                s.session.active = s.session.tabs[index.min(s.session.tabs.len() - 1)].id;
-            }
-            (view, s.session.active)
-        };
-        drop(old);
-        self.activate(next)?;
-        self.checkpoint();
-        self.journal.record("tab_closed", json!({"tabId":id}));
-        Ok(())
-    }
-    fn reopen(self: &Rc<Self>) -> Result<()> {
-        if self.state.borrow().session.tabs.len() >= MAX_TABS {
-            self.fail("打开的标签已达上限，请先关闭一些标签");
-            return Ok(());
-        }
-        let tab = { self.state.borrow_mut().session.closed.first().cloned() };
-        if let Some(mut t) = tab {
-            let id = {
-                let mut s = self.state.borrow_mut();
-                s.session.closed.remove(0);
-                t.id = s.session.next_id;
-                s.session.next_id += 1;
-                let id = t.id;
-                s.session.insert_tab(t);
-                s.tabs.insert(id, TabState::default());
-                id
-            };
-            self.activate(id)?;
-        }
-        Ok(())
-    }
-    fn trim_cache(&self) {
-        loop {
-            let candidate = {
-                let s = self.state.borrow();
-                let count = s
-                    .views
-                    .values()
-                    .filter(|v| matches!(v.role, Role::Page(_)))
-                    .count();
-                if count <= self.settings.borrow().value.live_tab_budget {
-                    return;
-                }
-                s.tabs
-                    .iter()
-                    .filter(|(id, t)| {
-                        **id != s.session.active
-                            && t.view.is_some()
-                            && !t.protected
-                            && !t.loading
-                            && !s.operations.iter().any(|(d, (owner, _))| {
-                                owner == *id
-                                    && s.library.downloads.iter().any(|v| {
-                                        v.id == *d
-                                            && matches!(v.status.as_str(), "running" | "paused")
-                                    })
-                            })
-                    })
-                    .min_by_key(|(_, t)| t.last_use)
-                    .map(|(id, _)| *id)
-            };
-            let Some(tab) = candidate else {
-                return;
-            };
-            let old = {
-                let mut s = self.state.borrow_mut();
-                let id = s.tabs.get_mut(&tab).and_then(|t| t.view.take());
-                id.and_then(|i| s.views.remove(&i))
-            };
-            drop(old);
-            self.journal.record("tab_unloaded", json!({"tabId":tab}));
-        }
-    }
-    fn navigate(self: &Rc<Self>, input: &str) {
-        match address_url(input) {
-            Ok(url) => {
-                if let Err(error) = self.navigate_to(url, None) {
-                    self.fail(&error.to_string());
-                }
-            }
-            Err(e) => self.fail(e),
-        }
-    }
-    fn traverse(self: &Rc<Self>, back: bool) -> Result<()> {
-        let mut s = self.state.borrow_mut();
-        let id = s.session.active;
-        let Some(record) = s.session.tabs.iter().find(|t| t.id == id) else {
-            return Ok(());
-        };
-        let target = if back {
-            record.cursor.checked_sub(1)
-        } else {
-            (record.cursor + 1 < record.entries.len()).then_some(record.cursor + 1)
-        };
-        let fallback = target.map(|i| (i, record.entries[i].clone()));
-        let t = s.tabs.get_mut(&id).unwrap();
-        let native = !t.virtual_history
-            && if back {
-                t.native_back
-            } else {
-                t.native_forward
-            };
-        if let Some((index, _)) = &fallback {
-            t.traverse = Some(*index);
-        }
-        let view = t.view;
-        if let Some(v) = view.and_then(|i| s.views.get(&i)) {
-            if native {
-                if back {
-                    v.view.back()?;
-                } else {
-                    v.view.forward()?;
-                }
-            } else if let Some((_, url)) = fallback {
-                v.view.navigate(&url)?;
-            }
-        } else if let Some((index, url)) = fallback {
-            drop(s);
-            self.navigate_to(url, Some(index))?;
-        }
-        Ok(())
-    }
     fn command(self: &Rc<Self>, cmd: Command) -> Result<()> {
         match cmd {
             Command::Ready => {
@@ -1290,6 +1072,7 @@ impl App {
                 s.library
                     .downloads
                     .retain(|d| matches!(d.status.as_str(), "running" | "paused"));
+                s.library_ver = s.library_ver.wrapping_add(1);
                 drop(s);
                 self.send_db(Job::ClearDownloads);
             }
@@ -1317,22 +1100,6 @@ impl App {
         self.publish();
         Ok(())
     }
-    fn page_action(&self, stop: bool) -> Result<()> {
-        let s = self.state.borrow();
-        if let Some(v) = s
-            .tabs
-            .get(&s.session.active)
-            .and_then(|t| t.view)
-            .and_then(|v| s.views.get(&v))
-        {
-            if stop {
-                v.view.stop()?;
-            } else {
-                v.view.reload()?;
-            }
-        }
-        Ok(())
-    }
     fn bookmark(&self) {
         let t = {
             let s = self.state.borrow();
@@ -1353,7 +1120,20 @@ impl App {
         match a {
             "recovery" => self.show_recovery(),
             "close_overlay" => self.close_library(),
+            "command_palette" => self.toggle_library("command")?,
             "address" => self.address(),
+            "tab_1" => self.select_tab_index(0, false)?,
+            "tab_2" => self.select_tab_index(1, false)?,
+            "tab_3" => self.select_tab_index(2, false)?,
+            "tab_4" => self.select_tab_index(3, false)?,
+            "tab_5" => self.select_tab_index(4, false)?,
+            "tab_6" => self.select_tab_index(5, false)?,
+            "tab_7" => self.select_tab_index(6, false)?,
+            "tab_8" => self.select_tab_index(7, false)?,
+            "tab_9" => self.select_tab_index(0, true)?,
+            "zoom_in" => self.step_zoom(1),
+            "zoom_out" => self.step_zoom(-1),
+            "zoom_reset" => self.step_zoom(0),
             "cycle_focus" => {
                 if matches!(self.state.borrow().focused, Role::Page(_)) {
                     self.address();
@@ -1659,94 +1439,6 @@ impl App {
             }
         }
     }
-    fn full_snapshot(&self) -> serde_json::Value {
-        let s = self.state.borrow();
-        let Some(tab) = s.session.tabs.iter().find(|t| t.id == s.session.active) else {
-            return json!({});
-        };
-        let runtime = s.tabs.get(&tab.id);
-        let tabs:Vec<_>=s.session.tabs.iter().map(|t|{let r=s.tabs.get(&t.id);json!({"id":t.id,"url":t.url,"title":t.title,"pinned":t.pinned,"loading":r.is_some_and(|r|r.loading),"sleeping":t.url!=NEW_TAB&&r.is_none_or(|r|r.view.is_none()),"protected":r.is_some_and(|r|r.protected)})}).collect();
-        let bookmark_url = persistent_url(&tab.url, &self.servers.fixture);
-        let layout = self.current_layout();
-        let dpi = unsafe { GetDpiForWindow(self.hwnd).max(96) } as f64;
-        let tab_bar = self.tab_bar_plugin();
-        let vertical_tabs = tab_bar
-            .as_ref()
-            .is_some_and(|(_, layout)| *layout == plugin_host::TabLayout::Vertical);
-        let tabs_width = if vertical_tabs {
-            ((layout.page.x - layout.shell.x - layout.sidebar.map(|p| p.width).unwrap_or(0)) as f64
-                * 96.0
-                / dpi
-                - 48.0)
-                .max(0.0)
-        } else {
-            0.0
-        };
-        json!({"privateWindow":self.private,"tabBarPlugin":tab_bar.map(|(id,_)| id),"verticalTabs":vertical_tabs,"verticalTabsWidth":tabs_width,"newTabVisible":self.new_tab_visible(),"reducedMotion":!self.motion_enabled(),"sidebarClosing":self.sidebar_closing(),"theme":if self.dark.get(){"dark"}else{"light"},"surface":self.active_surface(),"sidebarWidth":self.sidebar_width(),"revision":self.extensions.borrow().as_ref().map(|e|e.revision).unwrap_or(0),"active":s.session.active,"tabs":tabs,"url":tab.url,"canBack":runtime.is_some_and(|r|r.native_back&&!r.virtual_history)||tab.cursor>0,"canForward":runtime.is_some_and(|r|r.native_forward&&!r.virtual_history)||tab.cursor+1<tab.entries.len(),"loading":runtime.is_some_and(|r|r.loading),"error":runtime.and_then(|r|r.error.as_ref()),"bookmarked":s.library.bookmarks.iter().any(|b|b.url==bookmark_url),"panel":s.panel,"bookmarks":s.library.bookmarks,"history":s.library.history,"downloads":s.library.downloads,"downloadsFolder":self.download_directory().to_string_lossy(),"message":s.message,"loadedTabs":s.views.values().filter(|v|matches!(v.role,Role::Page(_))).count(),"liveTabBudget":self.settings.borrow().value.live_tab_budget})
-    }
-    fn publish(&self) {
-        if let Some(e) = self.extensions.borrow_mut().as_mut() {
-            e.revision = e.revision.wrapping_add(1);
-        }
-        let targets: Vec<_> = self
-            .extensions
-            .borrow()
-            .as_ref()
-            .map(|e| {
-                e.broker
-                    .bindings
-                    .iter()
-                    .filter(|(_, b)| b.subscribed)
-                    .map(|(id, _)| *id)
-                    .collect()
-            })
-            .unwrap_or_default();
-        for id in targets {
-            let snapshot = self.plugin_snapshot(id);
-            let unchanged = self
-                .extensions
-                .borrow()
-                .as_ref()
-                .and_then(|e| e.snapshots.get(&id))
-                .is_some_and(|previous| {
-                    let before = previous.as_object().unwrap();
-                    let current = snapshot.as_object().unwrap();
-                    before.len() == current.len()
-                        && current
-                            .iter()
-                            .all(|(key, value)| key == "revision" || before.get(key) == Some(value))
-                });
-            if unchanged {
-                continue;
-            }
-            let payload = json!({"protocolVersion":1,"event":"state.changed","data":&snapshot});
-            let delivered = self
-                .state
-                .borrow()
-                .views
-                .get(&id)
-                .is_some_and(|slot| slot.view.post(&payload.to_string()).is_ok());
-            if delivered {
-                if let Some(e) = self.extensions.borrow_mut().as_mut() {
-                    e.snapshots.insert(id, snapshot);
-                }
-            }
-        }
-        self.publish_manager();
-        let s = self.state.borrow();
-        let Some(tab) = s.session.tabs.iter().find(|t| t.id == s.session.active) else {
-            return;
-        };
-        let actual = s
-            .tabs
-            .get(&tab.id)
-            .map(|r| r.actual_url.as_str())
-            .filter(|url| !url.is_empty())
-            .unwrap_or(NEW_TAB);
-        if let Some(edit) = s.recovery_text {
-            set_text(edit,&format!("当前标签：{}\r\n真实地址：{}\r\n打开标签：{}；已加载网页：{}\r\n界面恢复次数：{}\r\nWebView2：{}\r\nF12 恢复会切换回内置默认界面，保留网页及会话。",tab.title,actual,s.session.tabs.len(),s.views.values().filter(|v|matches!(v.role,Role::Page(_))).count(),s.recoveries,self.runtime));
-        }
-    }
     fn toggle_library(self: &Rc<Self>, panel: &str) -> Result<()> {
         if self.active_surface().as_deref() == Some(panel) && !self.sidebar_closing() {
             self.close_library();
@@ -1763,6 +1455,7 @@ impl App {
             "settings",
             "profile",
             "tools",
+            "command",
         ]
         .contains(&panel)
         {
@@ -1779,6 +1472,7 @@ impl App {
             "settings" => "设置",
             "profile" => "用户管理",
             "tools" => "更多工具",
+            "command" => "命令与快捷跳转",
             _ => "",
         };
         self.open_sidebar(title, from)?;
@@ -1996,355 +1690,6 @@ impl App {
             }
         }
     }
-    fn download_start(
-        self: &Rc<Self>,
-        role: Role,
-        args: &ICoreWebView2DownloadStartingEventArgs,
-    ) -> Result<()> {
-        unsafe {
-            let op = args.DownloadOperation()?;
-            let uri = text(|p| op.Uri(p))?;
-            let proposed = text(|p| args.ResultFilePath(p))?;
-            // A resumed transfer can return a new operation and its original suggested
-            // path. Correlate it to an explicit recent resume of this tab and URL.
-            let existing = {
-                let s = self.state.borrow();
-                let owner = if let Role::Page(id) = role {
-                    id
-                } else {
-                    s.session.active
-                };
-                let stored_uri = persistent_url(&uri, &self.servers.fixture);
-                s.operations
-                    .iter()
-                    .find(|(id, (tab, current))| {
-                        *current == op
-                            || (*tab == owner
-                                && s.resumes
-                                    .get(id)
-                                    .is_some_and(|at| at.elapsed() < Duration::from_secs(2))
-                                && s.library
-                                    .downloads
-                                    .iter()
-                                    .any(|d| d.id == **id && d.url == stored_uri))
-                    })
-                    .and_then(|(id, _)| s.library.downloads.iter().find(|d| d.id == *id))
-                    .map(|d| (d.id, d.path.clone()))
-            };
-            if let Some((id, path)) = existing {
-                let wide: Vec<u16> = path.encode_utf16().chain(Some(0)).collect();
-                args.SetResultFilePath(PCWSTR(wide.as_ptr()))?;
-                args.SetHandled(true)?;
-                let previous = {
-                    let mut s = self.state.borrow_mut();
-                    s.resumes.remove(&id);
-                    let task = s.operations.get_mut(&id).unwrap();
-                    if task.1 != op {
-                        Some(std::mem::replace(&mut task.1, op.clone()))
-                    } else {
-                        None
-                    }
-                };
-                if let Some(previous) = previous {
-                    // Keep the original operation alive until the resumed transfer ends.
-                    self.state
-                        .borrow_mut()
-                        .retired_downloads
-                        .entry(id)
-                        .or_default()
-                        .push(previous);
-                    self.watch_download(id, &op)?;
-                }
-                self.journal.record("download_resumed", json!({"id":id}));
-                self.download_progress(id)?;
-                return Ok(());
-            }
-            let attempts: Vec<_> = {
-                let s = self.state.borrow();
-                s.resumes.iter().map(|(id,at)|json!({"id":id,"elapsedMs":at.elapsed().as_millis(),"urlMatches":s.library.downloads.iter().any(|d|d.id==*id&&d.url==persistent_url(&uri,&self.servers.fixture)),"owner":s.operations.get(id).map(|t|t.0)})).collect()
-            };
-            self.journal.record("download_new_operation",json!({"role":format!("{role:?}"),"suggestedName":safe_filename(&proposed),"resumeAttempts":attempts}));
-            let name = safe_filename(&proposed);
-            let stem = std::path::Path::new(&name)
-                .file_stem()
-                .unwrap_or_default()
-                .to_string_lossy();
-            let extension = std::path::Path::new(&name)
-                .extension()
-                .map(|s| format!(".{}", s.to_string_lossy()))
-                .unwrap_or_default();
-            let downloads = self.download_directory();
-            let mut destination = downloads.join(&name);
-            let mut reserved = false;
-            for n in 0..1000 {
-                if n > 0 {
-                    destination = downloads.join(format!("{stem} ({n}){extension}"));
-                }
-                match OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(&destination)
-                {
-                    Ok(_) => {
-                        reserved = true;
-                        break;
-                    }
-                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-                    Err(_) => break,
-                }
-            }
-            if !reserved {
-                args.SetCancel(true)?;
-                self.fail("无法创建下载文件");
-                return Ok(());
-            }
-            let raw = destination.to_string_lossy();
-            let dos = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
-            let wide: Vec<u16> = dos.encode_utf16().chain(Some(0)).collect();
-            args.SetResultFilePath(PCWSTR(wide.as_ptr()))?;
-            args.SetHandled(true)?;
-            let id = {
-                let mut s = self.state.borrow_mut();
-                let id = s.next_download;
-                s.next_download += 1;
-                let owner = if let Role::Page(t) = role {
-                    t
-                } else {
-                    s.session.active
-                };
-                if let Some(tab) = s.tabs.get_mut(&owner) {
-                    tab.error = None;
-                    tab.loading = false;
-                }
-                s.operations.insert(id, (owner, op.clone()));
-                s.library.downloads.insert(
-                    0,
-                    Download {
-                        id,
-                        url: persistent_url(&uri, &self.servers.fixture),
-                        name: destination
-                            .file_name()
-                            .unwrap_or_default()
-                            .to_string_lossy()
-                            .into_owned(),
-                        path: dos.into(),
-                        received: 0,
-                        total: 0,
-                        status: "running".into(),
-                        time: data::now(),
-                        can_resume: false,
-                        reason: 0,
-                    },
-                );
-                id
-            };
-            self.watch_download(id, &op)?;
-            self.download_progress(id)?;
-            self.state.borrow_mut().message = "下载已开始，可在下载列表中查看".into();
-            self.journal.record("download_started", json!({"id":id}));
-            Ok(())
-        }
-    }
-    fn watch_download(self: &Rc<Self>, id: u64, op: &ICoreWebView2DownloadOperation) -> Result<()> {
-        unsafe {
-            SetTimer(Some(self.hwnd), DOWNLOAD_TIMER, 500, None);
-            let weak = Rc::downgrade(self);
-            let mut token = 0;
-            op.add_StateChanged(
-                &StateChangedEventHandler::create(Box::new(move |operation, _| {
-                    if let (Some(app), Some(operation)) = (weak.upgrade(), operation) {
-                        app.enqueue(Event::DownloadChanged(id, operation));
-                    }
-                    Ok(())
-                })),
-                &mut token,
-            )?;
-            let weak = Rc::downgrade(self);
-            let mut last = Instant::now();
-            op.add_BytesReceivedChanged(
-                &BytesReceivedChangedEventHandler::create(Box::new(move |operation, _| {
-                    if last.elapsed() >= Duration::from_millis(250) {
-                        last = Instant::now();
-                        if let (Some(app), Some(operation)) = (weak.upgrade(), operation) {
-                            app.enqueue(Event::DownloadChanged(id, operation));
-                        }
-                    }
-                    Ok(())
-                })),
-                &mut token,
-            )?;
-        }
-        Ok(())
-    }
-    fn download_progress(&self, id: u64) -> Result<()> {
-        let op = self
-            .state
-            .borrow()
-            .operations
-            .get(&id)
-            .map(|(_, op)| op.clone());
-        let Some(op) = op else {
-            return Ok(());
-        };
-        let (mut received, mut total) = (0, 0);
-        let mut status = COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
-        let mut reason = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NONE;
-        let mut can = BOOL::default();
-        unsafe {
-            op.BytesReceived(&mut received)?;
-            op.TotalBytesToReceive(&mut total)?;
-            op.State(&mut status)?;
-            op.InterruptReason(&mut reason)?;
-            op.CanResume(&mut can)?;
-        }
-        let record = {
-            let mut s = self.state.borrow_mut();
-            if s.resumes
-                .get(&id)
-                .is_some_and(|at| at.elapsed() >= Duration::from_secs(2))
-            {
-                s.resumes.remove(&id);
-            }
-            let Some(d) = s.library.downloads.iter_mut().find(|d| d.id == id) else {
-                return Ok(());
-            };
-            d.received = received;
-            d.total = total;
-            d.reason = reason.0;
-            d.can_resume = can.as_bool();
-            if status == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED {
-                d.status = "completed".into();
-            } else if d.status != "cancelled" && d.status != "paused" {
-                d.status = if status == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED {
-                    "interrupted"
-                } else {
-                    "running"
-                }
-                .into();
-            }
-            d.clone()
-        };
-        self.send_db(Job::Download(record.clone()));
-        if matches!(record.status.as_str(), "completed" | "cancelled") {
-            let mut s = self.state.borrow_mut();
-            s.operations.remove(&id);
-            s.retired_downloads.remove(&id);
-            s.resumes.remove(&id);
-        }
-        {
-            let mut s = self.state.borrow_mut();
-            let mut ended = 0;
-            s.library.downloads.retain(|d| {
-                if matches!(d.status.as_str(), "running" | "paused") || d.can_resume {
-                    true
-                } else {
-                    ended += 1;
-                    ended <= 200
-                }
-            });
-        }
-        if record.status != "running" {
-            self.journal.record(
-                "download_state",
-                json!({"id":id,"status":record.status,"received":received,"reason":reason.0}),
-            );
-        }
-        self.publish();
-        if matches!(record.status.as_str(), "completed" | "cancelled") {
-            self.trim_cache();
-        }
-        Ok(())
-    }
-    fn download_action(self: &Rc<Self>, id: u64, kind: &str) -> Result<()> {
-        if kind == "retry" {
-            let url = self
-                .state
-                .borrow()
-                .library
-                .downloads
-                .iter()
-                .find(|d| d.id == id)
-                .map(|d| d.url.clone());
-            if let Some(url) = url {
-                let url = runtime_url(&url, &self.servers.fixture);
-                if navigation_url(&url).is_ok() {
-                    self.navigate(&url);
-                }
-            }
-            return Ok(());
-        }
-        let op = self
-            .state
-            .borrow()
-            .operations
-            .get(&id)
-            .map(|(_, op)| op.clone());
-        if let Some(op) = op {
-            unsafe {
-                match kind {
-                    "pause" => {
-                        op.Pause()?;
-                        if let Some(d) = self
-                            .state
-                            .borrow_mut()
-                            .library
-                            .downloads
-                            .iter_mut()
-                            .find(|d| d.id == id)
-                        {
-                            d.status = "paused".into();
-                        }
-                    }
-                    "resume" => {
-                        SetTimer(Some(self.hwnd), DOWNLOAD_TIMER, 500, None);
-                        {
-                            let mut s = self.state.borrow_mut();
-                            s.resumes
-                                .retain(|_, at| at.elapsed() < Duration::from_secs(2));
-                            s.resumes.insert(id, Instant::now());
-                        }
-                        op.Resume()?;
-                        if let Some(d) = self
-                            .state
-                            .borrow_mut()
-                            .library
-                            .downloads
-                            .iter_mut()
-                            .find(|d| d.id == id)
-                        {
-                            d.status = "running".into();
-                        }
-                    }
-                    "cancel" => {
-                        let previous = self
-                            .state
-                            .borrow()
-                            .retired_downloads
-                            .get(&id)
-                            .cloned()
-                            .unwrap_or_default();
-                        for operation in previous {
-                            let _ = operation.Cancel();
-                        }
-                        op.Cancel()?;
-                        if let Some(d) = self
-                            .state
-                            .borrow_mut()
-                            .library
-                            .downloads
-                            .iter_mut()
-                            .find(|d| d.id == id)
-                        {
-                            d.status = "cancelled".into();
-                        }
-                    }
-                    _ => return Ok(()),
-                }
-            }
-            self.download_progress(id)?;
-        }
-        Ok(())
-    }
 }
 fn set_text(hwnd: HWND, text: &str) {
     let s: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
@@ -2356,6 +1701,8 @@ fn confirm(hwnd: HWND, text: &str) -> bool {
         .unwrap_or(false);
     let (title, accept, cancel) = if text.starts_with("此标签") {
         ("关闭这个标签？", "仍然关闭", "继续浏览")
+    } else if text.starts_with("清除网站") {
+        ("清除网站数据？", "清除数据", "取消")
     } else if text.starts_with("清除") {
         ("清除浏览历史？", "清除历史", "取消")
     } else if text.starts_with("仍有下载") {
@@ -2724,7 +2071,12 @@ mod plugin_test;
 
 mod commands;
 mod documents;
+mod downloads;
 mod extensions;
+mod network;
+mod privacy;
+mod snapshot;
+mod tabs;
 mod workbench;
 
 mod new_tab;

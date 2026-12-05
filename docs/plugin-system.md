@@ -1,12 +1,12 @@
-# 自有插件协议 · M3 / API 1
+# 自有插件协议 · M3–M4 / API 1
 
-当前版本 0.3.3，Windows 开发者预览。更广泛的组件贡献与后台运行见后续设计草案。[后续设计草案](plugin-system-future.md)
+当前版本 0.4.0，Windows 开发者预览。更广泛的组件贡献与后台运行见后续设计草案。[后续设计草案](plugin-system-future.md)
 
 ## 包与生命周期
 
-插件是一个静态文件夹，必须包含 manifest.json。界面和工具面板还需要 HTML 入口。安装时在工作线程校验并复制为 SHA-256 快照；开发目录修改不会影响已安装包。激活时重新校验快照。当前不支持 zip、更新覆盖、原生 DLL、Node.js 或 Chrome 扩展。
+插件可以是静态文件夹或包含单个插件的 `.zip` 压缩包，必须包含 manifest.json。界面和工具面板还需要 HTML 入口。安装时在工作线程校验并复制为 SHA-256 快照；开发目录修改不会影响已安装包。激活时重新校验快照。同名 ID 重新安装会覆盖更新为新快照：若新增所需权限且尚未授予则停用待确认，权限保持兼容则延续启用状态。当前不支持多插件混合 zip、原生 DLL、Node.js 或 Chrome 扩展。
 
-安装后默认停用且无授权。启用时宿主原生弹窗列出尚缺的必需权限；用户拒绝后保持停用。启用不等于运行：工具只有打开时才创建视图，界面只有被应用后才运行。关闭工具、停用、撤销权限和卸载会先撤销消息绑定，再释放视图与实例资源服务器。卸载保留 SDK 存储和安装快照，当前不提供自动回收或数据删除入口。
+安装后默认停用且无授权。启用时宿主原生弹窗列出尚缺的必需权限（含 `allowedHosts` 允许访问的 HTTPS 域名）；用户拒绝后保持停用。启用不等于运行：工具只有打开时才创建视图，界面只有被应用后才运行。关闭工具、停用、撤销权限和卸载会先撤销消息绑定，再释放视图与实例资源服务器。卸载默认保留 SDK 存储和档案数据，也可在扩展管理选择「卸载并清除数据」一并删除。已启用的 `panel` 插件支持固定到左侧活动栏快捷打开。
 
 一次只运行一个主界面和一个停靠的工具/资料/插件管理面板。界面切换期间允许临时创建一个候选视图；候选必须在 5 秒内完成 ui.ready。提交后释放旧界面，网页控制器及标签 ID 不变；失败保留旧界面。启动时无可用界面则回退内置包。F12 原生入口可以强制回到内置包。内置恢复副本不可停用、卸载或撤销权限，但默认产品界面仍使用同一 SDK 和权限代理。
 
@@ -100,6 +100,18 @@ await browser.request('ui.ready'); // 界面须在初始化并订阅后发送
 | ui.openLibrary / ui.toggleLibrary / ui.closeLibrary | {panel:"bookmarks"或"history"或"downloads"或"settings"或"profile"} / {} | ui.library |
 | ui.setTheme | {theme:"light"或"dark"} | ui.shell.provide；仅当前已提交的主界面实例可调用 |
 | storage.get / set / remove | {key} / {key,value} / {key} | storage.local |
+| net.fetch | {url,method?:"GET"\|"POST",headers?,body?} | network.fetch（`url` 主机名须精确匹配清单 `allowedHosts`；禁止本地/私网 IP 与跨跳转，响应上限 256 KiB） |
+
+### 0.4.0 受控网络请求（`network.fetch`）
+
+插件如需请求外部 HTTPS 接口，须在清单将 `network.fetch` 加入 `permissions.required` 或 `optional`，并同步声明 `allowedHosts`（最多 8 个不重复的公开 HTTPS 域名，禁止通配符、端口、IP 字面量及 `.local`/`.localhost`/`.internal`）。宿主在发起 WinHTTP 请求前强制校验公网 DNS 解析、禁用自动重定向、限制请求体 ≤ 64 KiB 与响应体 ≤ 256 KiB，防止 SSRF 与本地服务探测。
+
+### 0.4.0 内置界面与隐私/更新接口
+
+- `host.tabs.setMuted` / `duplicate` / `closeOthers` / `closeRight` / `showMenu`：仅向已提交的内置主界面开放，分别控制标签静音、复制、批量关闭和原生右键菜单。
+- `host.plugins.togglePanel` / `host.plugins.setPinned`：仅向内置主界面及侧栏开放，用于在活动栏/命令面板切换工具插件或固定到活动栏。
+- `host.privacy.clearSiteData`：仅向内置设置与命令面板开放，经原生确认框后清除 WebView2 Cookie、磁盘缓存、DOM 存储和 Service Worker。
+- `host.app.checkUpdates`：仅向内置设置关于页开放，在用户主动点击后查询 GitHub Releases 最新版本（不做后台轮询）。
 
 上表 navigation.forward 等省略前缀的方法仍需填写完整名称。所有浏览 API 当前是当前窗口或当前标签范围，不支持任意网页脚本执行。存储写入或删除成功后，仅向同一插件身份的运行视图发送 storage.changed（data:{key}），其他插件收不到该通知。默认界面用它同步设置和主题。
 

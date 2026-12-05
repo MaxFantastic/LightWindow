@@ -70,6 +70,11 @@ impl App {
                 };
             }
             let tab = s.tabs.get_mut(&id).unwrap();
+            if url == NEW_TAB {
+                tab.favicon = None;
+                tab.audible = false;
+                tab.muted = false;
+            }
             tab.actual_url = url;
             tab.virtual_history = true;
             tab.traverse = None;

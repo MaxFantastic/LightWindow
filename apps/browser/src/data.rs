@@ -66,6 +66,7 @@ pub enum Job {
     Download(Download),
     Query,
     ClearDownloads,
+    PurgePluginDocuments(String),
     Flush(Session, mpsc::Sender<Result<(), String>>),
 }
 pub enum Reply {
@@ -224,6 +225,10 @@ impl Database {
                             )
                             .map_err(|e| e.to_string())?;
                             refresh = true;
+                        }
+                        Job::PurgePluginDocuments(plugin) => {
+                            conn.execute("DELETE FROM plugin_documents WHERE plugin=?1", [plugin])
+                                .map_err(|e| e.to_string())?;
                         }
                         Job::Flush(s, ack) => {
                             let result = conn

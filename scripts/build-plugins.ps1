@@ -1,10 +1,10 @@
 . "$PSScriptRoot\env.ps1"
 & "$PSScriptRoot\build-sdk.ps1"
 if ($LASTEXITCODE -ne 0) { throw 'Plugin SDK generation failed.' }
-$catalog = Get-Content -LiteralPath (Join-Path $taskRoot 'plugins/common-pack.json') -Raw | ConvertFrom-Json
+$catalog = Get-Content -LiteralPath (Join-Path $taskRoot 'plugins/common-pack.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 foreach ($plugin in $catalog.plugins) {
     $folder = Join-Path $taskRoot "plugins/$($plugin.folder)"
-    $manifest = Get-Content -LiteralPath (Join-Path $folder 'manifest.json') -Raw | ConvertFrom-Json
+    $manifest = Get-Content -LiteralPath (Join-Path $folder 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($manifest.id -ne $plugin.id -or $manifest.version -ne $catalog.version -or $manifest.kind -ne 'panel' -or $manifest.id.StartsWith('builtin.')) {
         throw "Unexpected optional plugin manifest: $($plugin.folder)"
     }

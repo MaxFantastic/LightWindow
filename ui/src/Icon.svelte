@@ -24,6 +24,13 @@
  ,code:'m8 6-6 6 6 6 M16 6l6 6-6 6 M14 3l-4 18'
  ,performance:'M3 19a10 10 0 1 1 18 0 M12 13l5-5 M5 15h2 M7 7l2 2 M12 4v3 M17 15h2 M10 17h4'
  ,accessibility:'M12 6a2 2 0 1 0 0-4 2 2 0 0 0 0 4 M4 9l8 2 8-2 M12 11v5 M8 22l4-6 4 6'
+ ,volume:'M11 5 6 9H2v6h4l5 4V5Z M15.5 8.5a5 5 0 0 1 0 7 M18.5 5.5a9 9 0 0 1 0 13'
+ ,mute:'M11 5 6 9H2v6h4l5 4V5Z M22 9l-6 6 M16 9l6 6'
+ ,folder:'M3 6h6l2 2h10v11H3V6Z'
+ ,archive:'M4 4h16v4H4z M5 8v12h14V8 M10 12h4'
+ ,command:'M18 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3H6a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3h12a3 3 0 0 0 3-3 3 3 0 0 0-3-3Z'
+ ,update:'M21 12a9 9 0 0 0-15.5-6.3L3 8 M3 3v5h5 M3 12a9 9 0 0 0 15.5 6.3L21 16 M21 21v-5h-5'
+ ,plugin:'M12 2v4 M8 6h8v5a4 4 0 0 1-8 0V6Z M12 15v7'
  };
 </script>
 <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={paths[name]??paths.globe}/></svg>

@@ -296,11 +296,11 @@ button,input,select,.address{transition:background-color 130ms ease,color 130ms 
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 /* Built-in tools share the existing dock and shell. */
 .tools-list{display:flex;flex-direction:column;gap:5px}
-.tool-item{display:flex;align-items:center;gap:12px;width:100%;padding:14px 10px;border:0;background:transparent;text-align:left;border-radius:5px}
-.tool-item>svg{color:var(--muted)}
-.tool-item>span:first-of-type{flex:1;min-width:0}
-.tool-item strong{display:block;font-size:13px;font-weight:500}
-.tool-item small{display:block;margin-top:5px;line-height:1.6}
+.tool-item,.tool-plugin-item{display:flex;align-items:center;gap:12px;width:100%;padding:14px 10px;border:0;background:transparent;text-align:left;border-radius:5px}
+.tool-item>svg,.tool-plugin-item>svg{color:var(--muted)}
+.tool-item>span:first-of-type,.tool-plugin-item>span:first-of-type{flex:1;min-width:0}
+.tool-item strong,.tool-plugin-item strong{display:block;font-size:13px;font-weight:500}
+.tool-item small,.tool-plugin-item small{display:block;margin-top:5px;line-height:1.6}
 .tool-item kbd{display:block;margin-top:6px;font:10px 'Segoe UI',sans-serif;color:var(--dim)}
 .tool-switch{width:28px;height:16px;border-radius:9px;background:var(--border);position:relative;flex:none}
 .tool-switch:after{content:'';position:absolute;width:10px;height:10px;left:3px;top:3px;border-radius:50%;background:var(--muted);transition:transform 140ms}
@@ -336,3 +336,24 @@ button,input,select,.address{transition:background-color 130ms ease,color 130ms 
 .shell:not(.vertical-tabs) .tab.pinned .tab-close{margin-right:3px}
 .vertical-tabs .tab.insert-before::after,.vertical-tabs .tab.insert-after::after{left:0;right:0;width:auto;height:2px;bottom:auto}
 .vertical-tabs .tab.insert-after::after{top:auto;bottom:0}
+.tab-favicon{display:block;border-radius:3px;object-fit:contain}
+.tab-audio{display:grid;place-items:center;flex:none;width:20px;height:20px;padding:0;border:0;border-radius:3px;background:transparent;color:var(--link);margin-right:2px}
+.tab-audio.muted{color:var(--error)}
+.tab-audio:hover{background:var(--hover)}
+.activity-pinned{display:flex;flex-direction:column}
+.plugin-badge-glyph{display:grid;place-items:center;width:24px;height:24px;border-radius:6px;background:var(--surface);border:1px solid var(--border);font-size:11px;font-weight:600;color:var(--link)}
+.activity-plugin.chosen .plugin-badge-glyph{background:var(--notice);border-color:var(--accent)}
+.install-pickers{display:flex;gap:8px;margin-top:8px}
+.remove-actions{display:flex;gap:6px;margin-left:auto}
+.tools-plugins-heading{font-size:11px;color:var(--muted);padding:14px 10px 4px;border-top:1px solid var(--border);margin-top:12px}
+.command-palette{display:flex;flex-direction:column;gap:8px}
+.command-hint{margin:2px 0 4px}
+.command-list{display:flex;flex-direction:column;border-top:1px solid var(--border)}
+.command-group{font-size:11px;color:var(--muted);padding:12px 4px 6px}
+.command-row{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border:0;border-radius:5px;background:transparent;text-align:left}
+.command-row:hover,.command-row.chosen{background:var(--notice)}
+.command-row.chosen{outline:1px solid var(--accent)}
+.command-row>svg{color:var(--link)}
+.command-main{flex:1;min-width:0}
+.command-main strong{display:block;font-size:12px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.command-main small{display:block;font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:2px}

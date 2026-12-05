@@ -35,6 +35,7 @@ pub const PERMISSIONS: &[(&str, &str)] = &[
     ("page.selection.read", "在逐次确认后读取网页选区"),
     ("storage.local", "保存插件自己的本地数据"),
     ("files.export", "经保存对话框确认后导出插件自己的文档"),
+    ("network.fetch", "向声明的 HTTPS 域名发起受控网络请求"),
 ];
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -66,6 +67,8 @@ pub struct Manifest {
     pub tab_layout: Option<TabLayout>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commands: Vec<CommandSpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allowed_hosts: Vec<String>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -173,11 +176,53 @@ impl Manifest {
                 return Err("网页选区命令须由工具面板声明，且使用有效的命令 ID 和名称".into());
             }
         }
+        let mut hosts = BTreeSet::new();
+        if m.allowed_hosts.len() > 8
+            || m.allowed_hosts
+                .iter()
+                .any(|h| !valid_allowed_host(h) || !hosts.insert(h.as_str()))
+        {
+            return Err("allowedHosts 最多 8 个有效且不重复的公开 HTTPS 域名".into());
+        }
+        if m.declares("network.fetch") != !m.allowed_hosts.is_empty() {
+            return Err("network.fetch 权限与 allowedHosts 声明必须同时存在".into());
+        }
         Ok(m)
     }
     pub fn declares(&self, p: &str) -> bool {
         self.permissions.required.contains(p) || self.permissions.optional.contains(p)
     }
+}
+pub fn valid_allowed_host(host: &str) -> bool {
+    if !(3..=253).contains(&host.len())
+        || !host
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-')
+        || !host.contains('.')
+        || host.starts_with('.')
+        || host.ends_with('.')
+        || host.contains("..")
+    {
+        return false;
+    }
+    if host == "localhost"
+        || host.ends_with(".localhost")
+        || host.ends_with(".local")
+        || host.ends_with(".internal")
+        || host.parse::<std::net::IpAddr>().is_ok()
+    {
+        return false;
+    }
+    let labels: Vec<&str> = host.split('.').collect();
+    if labels
+        .iter()
+        .any(|l| l.is_empty() || l.len() > 63 || l.starts_with('-') || l.ends_with('-'))
+    {
+        return false;
+    }
+    !labels
+        .last()
+        .is_some_and(|tld| tld.bytes().all(|b| b.is_ascii_digit()))
 }
 pub fn valid_id(s: &str) -> bool {
     (3..=80).contains(&s.len())
@@ -460,7 +505,20 @@ impl Registry {
         }
     }
     pub fn install(source: &Path, root: &Path) -> Result<Record, String> {
-        let package = read_package(source, false)?;
+        let meta = fs::symlink_metadata(source).map_err(|e| e.to_string())?;
+        if reparse(&meta) {
+            return Err("不接受符号链接或目录联接".into());
+        }
+        let package = if meta.is_file()
+            && source
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+        {
+            install_zip(source, root)?
+        } else {
+            read_package(source, false)?
+        };
         let target = root.join("packages").join(&package.digest);
         if !target.exists() {
             let stage =
@@ -496,6 +554,38 @@ impl Registry {
         }
         self.records.insert(row.manifest.id.clone(), row);
         self.save()
+    }
+    pub fn upsert(&mut self, mut row: Record) -> Result<bool, String> {
+        if let Some(existing) = self.records.get(&row.manifest.id) {
+            if existing.builtin {
+                return Err("内置插件不可覆盖安装".into());
+            }
+            let declared: BTreeSet<String> = row
+                .manifest
+                .permissions
+                .required
+                .union(&row.manifest.permissions.optional)
+                .cloned()
+                .collect();
+            row.grants = existing.grants.intersection(&declared).cloned().collect();
+            row.enabled =
+                existing.enabled && row.manifest.permissions.required.is_subset(&row.grants);
+            self.records.insert(row.manifest.id.clone(), row);
+            self.save()?;
+            return Ok(true);
+        }
+        self.add(row)?;
+        Ok(false)
+    }
+    pub fn remove_storage(&self, id: &str) -> Result<(), String> {
+        if !valid_id(id) {
+            return Err("插件 ID 无效".into());
+        }
+        let path = self.root.join("storage").join(format!("{id}.json"));
+        if path.exists() {
+            fs::remove_file(path).map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
     pub fn package(&self, id: &str) -> Result<Package, String> {
         let row = self.records.get(id).ok_or("插件未安装")?;
@@ -590,6 +680,75 @@ impl Registry {
         Ok(Value::Null)
     }
 }
+fn install_zip(source: &Path, root: &Path) -> Result<Package, String> {
+    static ZIP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let meta = fs::metadata(source).map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err("ZIP 安装源必须是文件".into());
+    }
+    if meta.len() > MAX_PACKAGE_BYTES as u64 {
+        return Err("插件 ZIP 包超过 8 MiB".into());
+    }
+    struct Guard(PathBuf);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let packages_dir = root.join("packages");
+    fs::create_dir_all(&packages_dir).map_err(|e| e.to_string())?;
+    let seq = ZIP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let temp = packages_dir.join(format!(".zip-{}-{seq}", std::process::id()));
+    if temp.exists() {
+        let _ = fs::remove_dir_all(&temp);
+    }
+    fs::create_dir(&temp).map_err(|e| e.to_string())?;
+    let _guard = Guard(temp.clone());
+
+    let mut cmd = std::process::Command::new("tar.exe");
+    cmd.arg("-xf").arg(source).arg("-C").arg(&temp);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let output = cmd.output().map_err(|e| format!("无法解压 ZIP：{e}"))?;
+    if !output.status.success() {
+        return Err("ZIP 解压失败，请确认压缩包格式有效".into());
+    }
+    let package_root = locate_zip_root(&temp)?;
+    read_package(&package_root, false)
+}
+
+fn locate_zip_root(dir: &Path) -> Result<PathBuf, String> {
+    if dir.join("manifest.json").is_file() {
+        return Ok(dir.to_path_buf());
+    }
+    let mut subdirs = Vec::new();
+    for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let path = entry.path();
+        if path.is_dir() && entry.file_name().to_str() != Some("__MACOSX") {
+            subdirs.push(path);
+        }
+    }
+    let with_manifest: Vec<PathBuf> = subdirs
+        .iter()
+        .filter(|d| d.join("manifest.json").is_file())
+        .cloned()
+        .collect();
+    if with_manifest.len() > 1 {
+        return Err("ZIP 包含多个插件目录，请解压后选择具体插件文件夹安装".into());
+    }
+    if with_manifest.len() == 1 && subdirs.len() == 1 {
+        return Ok(with_manifest.into_iter().next().unwrap());
+    }
+    if with_manifest.len() == 1 {
+        return Ok(with_manifest.into_iter().next().unwrap());
+    }
+    Err("ZIP 包中未找到 manifest.json".into())
+}
+
 fn valid_digest(s: &str) -> bool {
     s.len() == 64
         && s.bytes()
@@ -718,8 +877,17 @@ pub fn method_permission(method: &str) -> Option<&'static str> {
         | "host.togglePlugins"
         | "host.recovery" => "",
         "host.settings.get" | "host.settings.update" | "host.settings.chooseDownloadFolder" => "",
-        "host.tabs.setPinned" | "host.tabs.move" => "",
+        "host.tabs.setPinned"
+        | "host.tabs.move"
+        | "host.tabs.setMuted"
+        | "host.tabs.duplicate"
+        | "host.tabs.closeOthers"
+        | "host.tabs.closeRight"
+        | "host.tabs.showMenu" => "",
+        "host.plugins.togglePanel" | "host.plugins.setPinned" => "",
+        "host.privacy.clearSiteData" | "host.app.checkUpdates" => "",
         "commands.take" => "page.selection.read",
+        "net.fetch" => "network.fetch",
         "host.tools.setVerticalTabs"
         | "host.tools.setTabBudget"
         | "host.tools.openTaskManager"
@@ -779,6 +947,7 @@ pub fn redact(mut state: Value, grants: &BTreeSet<String>) -> Value {
         ("bookmarks.read", &["bookmarks", "bookmarked"][..]),
         ("history.read", &["history"][..]),
         ("downloads.read", &["downloads", "downloadsFolder"][..]),
+        ("ui.library", &["panelPlugins"][..]),
     ] {
         if !grants.contains(permission) {
             for f in fields {
@@ -1133,6 +1302,124 @@ mod tests {
         assert_eq!(
             r.storage("test.alpha", "note", None, false).unwrap(),
             "中文笔记"
+        );
+    }
+
+    #[test]
+    fn allowed_hosts_validation_matches_network_fetch_permission() {
+        for valid in ["api.github.com", "example.org", "sub-1.my-site.co.uk"] {
+            assert!(valid_allowed_host(valid), "{valid}");
+        }
+        for invalid in [
+            "*.github.com",
+            "localhost",
+            "api.localhost",
+            "printer.local",
+            "svc.internal",
+            "127.0.0.1",
+            "10.0.0.1",
+            "api.github.com:443",
+            "https://api.github.com",
+            "bad_host.com",
+            "-bad.com",
+            "bad-.com",
+            "singlelabel",
+        ] {
+            assert!(!valid_allowed_host(invalid), "{invalid}");
+        }
+        let with_perm_no_hosts = json!({
+            "manifestVersion":1,"id":"test.net","name":"Net","version":"0.1.0",
+            "apiVersion":1,"kind":"panel","entry":"index.html",
+            "permissions":{"required":["network.fetch"],"optional":[]}
+        });
+        assert!(Manifest::parse(&serde_json::to_vec(&with_perm_no_hosts).unwrap(), false).is_err());
+
+        let with_hosts_no_perm = json!({
+            "manifestVersion":1,"id":"test.net","name":"Net","version":"0.1.0",
+            "apiVersion":1,"kind":"panel","entry":"index.html",
+            "permissions":{"required":[],"optional":[]},
+            "allowedHosts":["api.github.com"]
+        });
+        assert!(Manifest::parse(&serde_json::to_vec(&with_hosts_no_perm).unwrap(), false).is_err());
+
+        let valid_net = json!({
+            "manifestVersion":1,"id":"test.net","name":"Net","version":"0.1.0",
+            "apiVersion":1,"kind":"panel","entry":"index.html",
+            "permissions":{"required":["network.fetch"],"optional":[]},
+            "allowedHosts":["api.github.com"]
+        });
+        let parsed = Manifest::parse(&serde_json::to_vec(&valid_net).unwrap(), false).unwrap();
+        assert_eq!(parsed.allowed_hosts, vec!["api.github.com"]);
+    }
+
+    #[test]
+    fn upsert_updates_in_place_and_revalidates_new_required_permissions() {
+        let temp = Temp::new();
+        let root = temp.0.join("registry");
+        let mut r = Registry::open(&root, &builtin()).unwrap();
+
+        let v1_dir = temp.0.join("v1");
+        write_package(&v1_dir, "test.up", &["storage.local"], &[]);
+        assert!(!r
+            .upsert(Registry::install(&v1_dir, &root).unwrap())
+            .unwrap());
+        r.grant("test.up", "storage.local").unwrap();
+        r.enable("test.up").unwrap();
+        assert!(r.records["test.up"].enabled);
+
+        let v2_dir = temp.0.join("v2");
+        write_package(&v2_dir, "test.up", &["storage.local"], &["tabs.read"]);
+        fs::write(v2_dir.join("index.html"), b"<!doctype html>v2").unwrap();
+        assert!(r
+            .upsert(Registry::install(&v2_dir, &root).unwrap())
+            .unwrap());
+        assert!(r.records["test.up"].enabled);
+        assert_eq!(
+            &r.package("test.up").unwrap().assets["index.html"],
+            b"<!doctype html>v2"
+        );
+
+        let v3_dir = temp.0.join("v3");
+        write_package(
+            &v3_dir,
+            "test.up",
+            &["storage.local", "bookmarks.read"],
+            &[],
+        );
+        assert!(r
+            .upsert(Registry::install(&v3_dir, &root).unwrap())
+            .unwrap());
+        assert!(!r.records["test.up"].enabled);
+
+        r.storage("test.up", "k", Some(json!(123)), false).unwrap();
+        r.remove_storage("test.up").unwrap();
+        assert_eq!(r.storage("test.up", "k", None, false).unwrap(), Value::Null);
+    }
+
+    #[test]
+    fn install_supports_zip_packages() {
+        let temp = Temp::new();
+        let src = temp.0.join("pkg");
+        write_package(&src, "test.zipped", &["storage.local"], &[]);
+        let zip_path = temp.0.join("plugin.zip");
+        let status = std::process::Command::new("tar.exe")
+            .args(["-a", "-cf"])
+            .arg(&zip_path)
+            .args(["-C"])
+            .arg(&src)
+            .arg(".")
+            .status()
+            .unwrap();
+        assert!(status.success());
+
+        let root = temp.0.join("registry");
+        let mut r = Registry::open(&root, &builtin()).unwrap();
+        let row = Registry::install(&zip_path, &root).unwrap();
+        assert_eq!(row.manifest.id, "test.zipped");
+        r.add(row).unwrap();
+        assert_eq!(
+            &r.package("test.zipped").unwrap().assets["index.html"],
+            b"<!doctype html>test"
         );
     }
 }

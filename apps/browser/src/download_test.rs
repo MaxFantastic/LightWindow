@@ -63,6 +63,8 @@ fn native_download_survives_long_pause_and_finishes() {
         clock: 0,
         focused: Role::Page(1),
         library: initial.library,
+        library_ver: 0,
+        library_cache: snapshot::LibraryCache::default(),
         panel: "downloads".into(),
         sidebar: None,
         recovery: None,

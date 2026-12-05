@@ -16,6 +16,11 @@ enum Work {
         view: u64,
         result: std::result::Result<Package, String>,
     },
+    AsyncRpc {
+        view: u64,
+        request_id: String,
+        result: std::result::Result<Value, RpcError>,
+    },
 }
 pub(super) struct Extensions {
     pub registry: Registry,
@@ -81,14 +86,39 @@ impl Extensions {
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Management {
     Ready,
-    Install { path: String },
-    Enable { id: String },
-    Disable { id: String },
-    Select { id: String },
-    SelectTabBar { id: String },
-    Open { id: String },
-    Revoke { id: String, permission: String },
-    Remove { id: String },
+    Install {
+        path: String,
+    },
+    PickFolder,
+    PickZip,
+    Enable {
+        id: String,
+    },
+    Disable {
+        id: String,
+    },
+    Select {
+        id: String,
+    },
+    SelectTabBar {
+        id: String,
+    },
+    Open {
+        id: String,
+    },
+    Pin {
+        id: String,
+        pinned: bool,
+    },
+    Revoke {
+        id: String,
+        permission: String,
+    },
+    Remove {
+        id: String,
+        #[serde(default)]
+        purge_data: bool,
+    },
     Close,
 }
 impl App {
@@ -195,6 +225,105 @@ impl App {
             }
             return;
         }
+        if request.method == "host.privacy.clearSiteData" {
+            let id = self.extensions.borrow().as_ref().unwrap().broker.bindings[&view]
+                .plugin
+                .clone();
+            let allowed = id == BUILTIN && {
+                let s = self.state.borrow();
+                matches!(s.panel.as_str(), "settings" | "command")
+                    && s.views.get(&view).is_some_and(|v| v.role == Role::Library)
+            };
+            if !allowed {
+                self.post_rpc(
+                    view,
+                    &request.request_id,
+                    Err(RpcError::new(
+                        "E_PERMISSION",
+                        "请从设置或命令面板清除网站数据",
+                    )),
+                );
+                return;
+            }
+            self.clear_site_data(view, request.request_id);
+            return;
+        }
+        if request.method == "host.app.checkUpdates" {
+            let id = self.extensions.borrow().as_ref().unwrap().broker.bindings[&view]
+                .plugin
+                .clone();
+            let allowed = id == BUILTIN && {
+                let s = self.state.borrow();
+                s.panel == "settings" && s.views.get(&view).is_some_and(|v| v.role == Role::Library)
+            };
+            if !allowed {
+                self.post_rpc(
+                    view,
+                    &request.request_id,
+                    Err(RpcError::new("E_PERMISSION", "请从设置关于页检查更新")),
+                );
+                return;
+            }
+            let tx = self.extensions.borrow().as_ref().unwrap().tx.clone();
+            let handle = self.hwnd.0 as usize;
+            let request_id = request.request_id;
+            std::thread::spawn(move || {
+                let result = network::check_github_updates(env!("CARGO_PKG_VERSION"))
+                    .map_err(|e| RpcError::new("E_HOST", e));
+                let _ = tx.send(Work::AsyncRpc {
+                    view,
+                    request_id,
+                    result,
+                });
+                wake(handle);
+            });
+            return;
+        }
+        if request.method == "net.fetch" {
+            let (allowed_hosts, tx) = {
+                let ext = self.extensions.borrow();
+                let e = ext.as_ref().unwrap();
+                let id = &e.broker.bindings[&view].plugin;
+                let hosts = e.registry.records[id].manifest.allowed_hosts.clone();
+                (hosts, e.tx.clone())
+            };
+            let spec = match network::validate_plugin_fetch(&allowed_hosts, &request.params) {
+                Ok(spec) => spec,
+                Err(error) => {
+                    self.post_rpc(view, &request.request_id, Err(error));
+                    return;
+                }
+            };
+            let handle = self.hwnd.0 as usize;
+            let request_id = request.request_id;
+            std::thread::spawn(move || {
+                let req_headers = spec.headers;
+                let result = network::https_request(
+                    &spec.url,
+                    &spec.method,
+                    &req_headers,
+                    spec.body.as_deref(),
+                    256 * 1024,
+                    15_000,
+                    false,
+                )
+                .map(|resp| {
+                    json!({
+                        "status": resp.status,
+                        "contentType": resp.content_type,
+                        "body": resp.body,
+                    })
+                })
+                .map_err(|e| RpcError::new("E_HOST", e));
+                let _ = tx.send(Work::AsyncRpc {
+                    view,
+                    request_id,
+                    result,
+                });
+                wake(handle);
+            });
+            return;
+        }
         let result = self.plugin_call(view, &request);
         self.post_rpc(view, &request.request_id, result);
     }
@@ -208,28 +337,99 @@ impl App {
             .clone();
         let err = |s: String| RpcError::new("E_HOST", s);
         match r.method.as_str() {
-            "host.tabs.setPinned" | "host.tabs.move" => {
+            "host.tabs.setPinned"
+            | "host.tabs.move"
+            | "host.tabs.setMuted"
+            | "host.tabs.duplicate"
+            | "host.tabs.closeOthers"
+            | "host.tabs.closeRight"
+            | "host.tabs.showMenu" => {
                 if id != BUILTIN || self.active_shell_view() != Some(view) {
                     return Err(RpcError::new("E_PERMISSION", "请从内置标签栏整理标签"));
                 }
                 let invalid = || RpcError::new("E_SCHEMA", "标签参数格式错误");
                 let tab = r.params["id"].as_u64().ok_or_else(invalid)?;
-                let changed = {
-                    let mut state = self.state.borrow_mut();
-                    if r.method == "host.tabs.setPinned" {
+                match r.method.as_str() {
+                    "host.tabs.setPinned" => {
                         let pinned = r.params["pinned"].as_bool().ok_or_else(invalid)?;
-                        state.session.set_tab_pinned(tab, pinned)
-                    } else {
+                        let changed = self.state.borrow_mut().session.set_tab_pinned(tab, pinned);
+                        if changed {
+                            self.checkpoint();
+                            self.publish();
+                        }
+                        Ok(json!(changed))
+                    }
+                    "host.tabs.move" => {
                         let target = r.params["target"].as_u64().ok_or_else(invalid)?;
                         let after = r.params["after"].as_bool().ok_or_else(invalid)?;
-                        state.session.move_tab(tab, target, after)
+                        let changed = self.state.borrow_mut().session.move_tab(tab, target, after);
+                        if changed {
+                            self.checkpoint();
+                            self.publish();
+                        }
+                        Ok(json!(changed))
                     }
-                };
-                if changed {
-                    self.checkpoint();
-                    self.publish();
+                    "host.tabs.setMuted" => {
+                        let muted = r.params["muted"].as_bool().ok_or_else(invalid)?;
+                        self.set_tab_muted(tab, muted)
+                            .map_err(|e| err(e.to_string()))?;
+                        Ok(Value::Null)
+                    }
+                    "host.tabs.duplicate" => {
+                        self.duplicate_tab(tab).map_err(|e| err(e.to_string()))?;
+                        self.publish();
+                        Ok(Value::Null)
+                    }
+                    "host.tabs.closeOthers" => {
+                        self.close_other_tabs(tab).map_err(|e| err(e.to_string()))?;
+                        self.publish();
+                        Ok(Value::Null)
+                    }
+                    "host.tabs.closeRight" => {
+                        self.close_tabs_right(tab).map_err(|e| err(e.to_string()))?;
+                        self.publish();
+                        Ok(Value::Null)
+                    }
+                    "host.tabs.showMenu" => {
+                        self.show_tab_menu(tab).map_err(|e| err(e.to_string()))?;
+                        self.publish();
+                        Ok(Value::Null)
+                    }
+                    _ => unreachable!(),
                 }
-                Ok(json!(changed))
+            }
+            "host.plugins.togglePanel" | "host.plugins.setPinned" => {
+                let allowed = id == BUILTIN
+                    && (self.active_shell_view() == Some(view) || {
+                        let s = self.state.borrow();
+                        s.views.get(&view).is_some_and(|v| v.role == Role::Library)
+                    });
+                if !allowed {
+                    return Err(RpcError::new(
+                        "E_PERMISSION",
+                        "请从内置界面或侧栏使用此功能",
+                    ));
+                }
+                let plugin_id = r.params["id"]
+                    .as_str()
+                    .ok_or_else(|| RpcError::new("E_SCHEMA", "缺少插件 ID"))?;
+                if r.method == "host.plugins.togglePanel" {
+                    if self.active_surface().as_deref() == Some(&format!("plugin:{plugin_id}"))
+                        && !self.sidebar_closing()
+                    {
+                        self.close_library();
+                    } else {
+                        self.show_plugin_panel(plugin_id).map_err(err)?;
+                    }
+                    self.publish();
+                    Ok(Value::Null)
+                } else {
+                    let pinned = r.params["pinned"]
+                        .as_bool()
+                        .ok_or_else(|| RpcError::new("E_SCHEMA", "pinned 必须为布尔值"))?;
+                    self.set_plugin_pinned(plugin_id, pinned).map_err(err)?;
+                    Ok(Value::Null)
+                }
             }
             "host.tools.setVerticalTabs"
             | "host.tools.setTabBudget"
@@ -500,16 +700,24 @@ impl App {
         }
     }
     pub(super) fn plugin_snapshot(&self, view: u64) -> Value {
-        let snapshot = self.full_snapshot();
-        let ext = self.extensions.borrow();
-        let ext = ext.as_ref().unwrap();
-        let Some(binding) = ext.broker.bindings.get(&view) else {
-            return json!({});
+        let grants = {
+            let ext = self.extensions.borrow();
+            let ext = ext.as_ref().unwrap();
+            let Some(binding) = ext.broker.bindings.get(&view) else {
+                return json!({});
+            };
+            let Some(record) = ext.registry.records.get(&binding.plugin) else {
+                return json!({});
+            };
+            record.grants.clone()
         };
-        let Some(record) = ext.registry.records.get(&binding.plugin) else {
-            return json!({});
-        };
-        plugin_host::redact(snapshot, &record.grants)
+        let snapshot = self.build_snapshot(
+            grants.contains("bookmarks.read"),
+            grants.contains("history.read"),
+            grants.contains("downloads.read"),
+            grants.contains("ui.library"),
+        );
+        plugin_host::redact(snapshot, &grants)
     }
     pub(super) fn management(self: &Rc<Self>, cmd: Management) -> std::result::Result<(), String> {
         match cmd {
@@ -518,26 +726,23 @@ impl App {
             Management::Install { path } => {
                 let path = PathBuf::from(path.trim());
                 if !path.is_absolute() {
-                    return Err("请填写包含 manifest.json 的插件文件夹绝对路径".into());
+                    return Err("请填写包含 manifest.json 的插件文件夹或 .zip 包绝对路径".into());
                 }
-                let (root, tx) = {
-                    let mut ext = self.extensions.borrow_mut();
-                    let e = ext.as_mut().unwrap();
-                    if e.installing {
-                        return Err("正在安装另一个插件".into());
-                    }
-                    e.installing = true;
-                    (e.registry.root.clone(), e.tx.clone())
-                };
-                let handle = self.hwnd.0 as usize;
-                std::thread::spawn(move || {
-                    let result = Registry::install(&path, &root);
-                    let _ = tx.send(Work::Installed(result));
-                    wake(handle);
-                });
+                self.start_install(path)?;
             }
+            Management::PickFolder => {
+                if let Some(path) = self.pick_plugin_source(false)? {
+                    self.start_install(path)?;
+                }
+            }
+            Management::PickZip => {
+                if let Some(path) = self.pick_plugin_source(true)? {
+                    self.start_install(path)?;
+                }
+            }
+            Management::Pin { id, pinned } => self.set_plugin_pinned(&id, pinned)?,
             Management::Enable { id } => {
-                let (name, required, grants) = {
+                let (name, required, grants, allowed_hosts) = {
                     let ext = self.extensions.borrow();
                     let row = ext
                         .as_ref()
@@ -550,15 +755,22 @@ impl App {
                         row.manifest.name.clone(),
                         row.manifest.permissions.required.clone(),
                         row.grants.clone(),
+                        row.manifest.allowed_hosts.clone(),
                     )
                 };
                 let missing: Vec<_> = required.difference(&grants).cloned().collect();
                 if !missing.is_empty() {
-                    let labels = missing
+                    let mut labels = missing
                         .iter()
                         .map(|p| format!("• {} ({p})", permission_label(p)))
                         .collect::<Vec<_>>()
                         .join("\r\n");
+                    if !allowed_hosts.is_empty() && missing.iter().any(|p| p == "network.fetch") {
+                        labels.push_str(&format!(
+                            "\r\n\r\n允许访问的 HTTPS 域名：\r\n{}",
+                            allowed_hosts.join("、")
+                        ));
+                    }
                     if !confirm(self.hwnd,&format!("启用插件「{name}」需要以下权限：\r\n\r\n{labels}\r\n\r\n是否授予并启用？")){return Ok(());}
                 }
                 let mut ext = self.extensions.borrow_mut();
@@ -568,19 +780,35 @@ impl App {
                 }
                 e.registry.enable(&id)?;
                 self.journal.record("plugin_enabled", json!({"id":id}));
+                drop(ext);
+                self.publish();
             }
             Management::Disable { id } => self.disable_plugin(&id, None)?,
             Management::Revoke { id, permission } => self.disable_plugin(&id, Some(&permission))?,
-            Management::Remove { id } => {
+            Management::Remove { id, purge_data } => {
                 self.disable_plugin(&id, None)?;
-                self.extensions
-                    .borrow_mut()
-                    .as_mut()
-                    .unwrap()
-                    .registry
-                    .remove(&id)?;
-                self.journal
-                    .record("plugin_removed", json!({"id":id,"storageRetained":true}));
+                {
+                    let mut ext = self.extensions.borrow_mut();
+                    let e = ext.as_mut().unwrap();
+                    e.registry.remove(&id)?;
+                    if purge_data {
+                        e.registry.remove_storage(&id)?;
+                    }
+                }
+                let _ = self.set_plugin_pinned(&id, false);
+                if purge_data {
+                    self.send_db(Job::PurgePluginDocuments(id.clone()));
+                }
+                self.journal.record(
+                    "plugin_removed",
+                    json!({"id":id,"storageRetained":!purge_data}),
+                );
+                self.state.borrow_mut().message = if purge_data {
+                    "插件已卸载，本地存储和档案数据已清除".into()
+                } else {
+                    "插件已卸载，本地数据已保留".into()
+                };
+                self.publish();
             }
             Management::Select { id } => {
                 let valid = self
@@ -690,7 +918,152 @@ impl App {
         }
         self.journal
             .record("plugin_revoked", json!({"id":id,"permission":permission}));
+        self.publish();
         Ok(())
+    }
+    fn start_install(&self, path: PathBuf) -> std::result::Result<(), String> {
+        let (root, tx) = {
+            let mut ext = self.extensions.borrow_mut();
+            let e = ext.as_mut().unwrap();
+            if e.installing {
+                return Err("正在安装另一个插件".into());
+            }
+            e.installing = true;
+            (e.registry.root.clone(), e.tx.clone())
+        };
+        let handle = self.hwnd.0 as usize;
+        std::thread::spawn(move || {
+            let result = Registry::install(&path, &root);
+            let _ = tx.send(Work::Installed(result));
+            wake(handle);
+        });
+        Ok(())
+    }
+    fn pick_plugin_source(&self, zip: bool) -> std::result::Result<Option<PathBuf>, String> {
+        use windows::Win32::UI::Shell::{Common::COMDLG_FILTERSPEC, *};
+        let _guard = crate::dialogs::ModalGuard::enter().ok_or("已有对话框打开")?;
+        unsafe {
+            let picker: IFileOpenDialog =
+                CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)
+                    .map_err(|e| e.to_string())?;
+            let opts = picker.GetOptions().map_err(|e| e.to_string())?;
+            let flags = FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_DONTADDTORECENT;
+            picker
+                .SetOptions(if zip {
+                    opts | flags | FOS_FILEMUSTEXIST
+                } else {
+                    opts | flags | FOS_PICKFOLDERS
+                })
+                .map_err(|e| e.to_string())?;
+            if zip {
+                let spec = [COMDLG_FILTERSPEC {
+                    pszName: w!("LightWindow 插件压缩包 (*.zip)"),
+                    pszSpec: w!("*.zip"),
+                }];
+                picker.SetFileTypes(&spec).map_err(|e| e.to_string())?;
+                picker
+                    .SetTitle(w!("LightWindow · 导入插件 ZIP 包"))
+                    .map_err(|e| e.to_string())?;
+                picker
+                    .SetOkButtonLabel(w!("导入安装"))
+                    .map_err(|e| e.to_string())?;
+            } else {
+                picker
+                    .SetTitle(w!("LightWindow · 选择插件文件夹"))
+                    .map_err(|e| e.to_string())?;
+                picker
+                    .SetOkButtonLabel(w!("选择文件夹"))
+                    .map_err(|e| e.to_string())?;
+            }
+            if let Err(error) = picker.Show(Some(self.hwnd)) {
+                if error.code() == windows::core::HRESULT(0x800704c7u32 as i32) {
+                    return Ok(None);
+                }
+                return Err(error.to_string());
+            }
+            let ptr = picker
+                .GetResult()
+                .and_then(|item| item.GetDisplayName(SIGDN_FILESYSPATH))
+                .map_err(|e| e.to_string())?;
+            let raw = webview2_com::CoTaskMemPWSTR::from(ptr).to_string();
+            Ok(Some(PathBuf::from(raw)))
+        }
+    }
+    fn set_plugin_pinned(&self, id: &str, pinned: bool) -> std::result::Result<(), String> {
+        if !plugin_host::valid_id(id) {
+            return Err("插件 ID 无效".into());
+        }
+        if pinned {
+            let valid = self
+                .extensions
+                .borrow()
+                .as_ref()
+                .and_then(|e| e.registry.records.get(id))
+                .is_some_and(|r| r.enabled && r.manifest.kind == "panel");
+            if !valid {
+                return Err("只有已启用的工具插件可以固定到侧栏".into());
+            }
+        }
+        let mut list = self.settings.borrow().value.pinned_plugins.clone();
+        list.retain(|item| item != id);
+        if pinned {
+            if list.len() >= 12 {
+                return Err("侧栏最多固定 12 个工具插件".into());
+            }
+            list.push(id.to_string());
+        }
+        self.update_host_settings(json!({"pinnedPlugins": list}))?;
+        Ok(())
+    }
+    fn revoke_plugin_views(self: &Rc<Self>, id: &str) -> (bool, bool) {
+        let (views, active, surface) = {
+            let mut ext = self.extensions.borrow_mut();
+            let e = ext.as_mut().unwrap();
+            let mut ids: Vec<_> = e
+                .broker
+                .bindings
+                .iter()
+                .filter(|(_, b)| b.plugin == id)
+                .map(|(v, _)| *v)
+                .collect();
+            ids.extend(
+                e.loads
+                    .iter()
+                    .filter(|(_, plugin)| plugin.as_str() == id)
+                    .map(|(view, _)| *view),
+            );
+            let active = e.active.is_some_and(|v| ids.contains(&v))
+                || e.candidate.as_ref().is_some_and(|(_, p, _)| p == id);
+            let surface = matches!(&e.surface, Surface::Panel(p) if p == id);
+            for v in &ids {
+                e.broker.unbind(*v);
+                e.snapshots.remove(v);
+                e.servers.remove(v);
+                e.loads.remove(v);
+            }
+            if e.command
+                .as_ref()
+                .is_some_and(|command| command.plugin == id)
+            {
+                e.command = None;
+            }
+            if e.candidate.as_ref().is_some_and(|(_, p, _)| p == id) {
+                e.candidate = None;
+            }
+            (ids, active, surface)
+        };
+        let old = {
+            let mut s = self.state.borrow_mut();
+            views
+                .into_iter()
+                .filter_map(|v| {
+                    s.pending.remove(&v);
+                    s.views.remove(&v)
+                })
+                .collect::<Vec<_>>()
+        };
+        drop(old);
+        (active, surface)
     }
     pub(super) fn create_extension(self: &Rc<Self>, role: Role) -> Result<()> {
         let plugin = {
@@ -822,26 +1195,75 @@ impl App {
             };
             match work {
                 Work::Installed(result) => {
-                    let result = {
+                    {
                         let mut ext = self.extensions.borrow_mut();
-                        let e = ext.as_mut().unwrap();
-                        e.installing = false;
-                        result.and_then(|row| {
-                            let id = row.manifest.id.clone();
-                            e.registry.add(row)?;
-                            Ok(id)
-                        })
-                    };
+                        ext.as_mut().unwrap().installing = false;
+                    }
                     match result {
-                        Ok(id) => {
-                            self.journal
-                                .record("plugin_installed", json!({"id":id,"enabled":false}));
-                            self.state.borrow_mut().message =
-                                "插件已安装，启用时将确认所需权限".into();
+                        Ok(row) => {
+                            let id = row.manifest.id.clone();
+                            let existing = self
+                                .extensions
+                                .borrow()
+                                .as_ref()
+                                .is_some_and(|e| e.registry.records.contains_key(&id));
+                            let (was_active, was_surface) = if existing {
+                                self.revoke_plugin_views(&id)
+                            } else {
+                                (false, false)
+                            };
+                            let outcome = {
+                                let mut ext = self.extensions.borrow_mut();
+                                let e = ext.as_mut().unwrap();
+                                e.registry.upsert(row).map(|updated| {
+                                    let enabled =
+                                        e.registry.records.get(&id).is_some_and(|r| r.enabled);
+                                    (updated, enabled)
+                                })
+                            };
+                            match outcome {
+                                Ok((updated, enabled)) => {
+                                    if was_surface {
+                                        self.close_library_now();
+                                    }
+                                    if was_active {
+                                        self.rebuild();
+                                    }
+                                    self.journal.record(
+                                        "plugin_installed",
+                                        json!({"id":id,"updated":updated,"enabled":enabled}),
+                                    );
+                                    self.state.borrow_mut().message = if updated {
+                                        if enabled {
+                                            "插件已覆盖更新，保留原有授权并继续启用".into()
+                                        } else {
+                                            "插件已覆盖更新，需重新启用并确认权限".into()
+                                        }
+                                    } else {
+                                        "插件已安装，启用时将确认所需权限".into()
+                                    };
+                                    self.publish();
+                                }
+                                Err(e) => self.fail(&e),
+                            }
                         }
                         Err(e) => self.fail(&e),
                     }
                     self.publish_manager();
+                }
+                Work::AsyncRpc {
+                    view,
+                    request_id,
+                    result,
+                } => {
+                    let valid = self
+                        .extensions
+                        .borrow()
+                        .as_ref()
+                        .is_some_and(|e| e.broker.bindings.contains_key(&view));
+                    if valid {
+                        self.post_rpc(view, &request_id, result);
+                    }
                 }
                 Work::Loaded { view, result } => {
                     if self
@@ -1152,7 +1574,7 @@ impl App {
         }
         let sample_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../plugins");
         let payload = json!({"type":"plugin-manager","theme":if self.dark.get(){"dark"}else{"light"},"records":e.registry.records.values().collect::<Vec<_>>(),"activeShell":e.registry.active_shell,
-            "activeTabBar":e.registry.active_tab_bar,"tabBarsAvailable":self.tab_bar_plugin().is_some(),
+            "activeTabBar":e.registry.active_tab_bar,"tabBarsAvailable":self.tab_bar_plugin().is_some(),"pinnedPlugins":self.settings.borrow().value.pinned_plugins,
             "installing":e.installing,"pendingShell":e.candidate.as_ref().map(|(_,id,_)|id),"permissions":plugin_host::PERMISSIONS,
             "samples":[sample_root.join("compact-shell"),sample_root.join("notes")],"message":self.state.borrow().message});
         for slot in self

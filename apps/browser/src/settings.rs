@@ -16,6 +16,8 @@ pub struct Settings {
     pub download_directory: String,
     pub reduced_motion: bool,
     pub vertical_tabs: bool,
+    #[serde(default)]
+    pub pinned_plugins: Vec<String>,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -30,6 +32,7 @@ impl Default for Settings {
             download_directory: String::new(),
             reduced_motion: false,
             vertical_tabs: false,
+            pinned_plugins: Vec::new(),
         }
     }
 }
@@ -52,12 +55,18 @@ impl Settings {
                         "profile",
                         "tools",
                         "plugins",
+                        "command",
                     ]
                     .contains(&key.as_str())
                         || key
                             .strip_prefix("plugin:")
                             .is_some_and(plugin_host::valid_id))
             })
+            || self.pinned_plugins.len() > 12
+            || self
+                .pinned_plugins
+                .iter()
+                .any(|id| !plugin_host::valid_id(id))
             || !(1..=6).contains(&self.live_tab_budget)
             || ![50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200].contains(&self.zoom_percent)
             || !["restore", "blank", "homepage"].contains(&self.startup_mode.as_str())

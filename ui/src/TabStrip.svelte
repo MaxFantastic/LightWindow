@@ -12,6 +12,7 @@
   let suppressClick = false;
   let dragging = $state<number>();
   let placement = $state<{ target: number; after: boolean }>();
+  let brokenFavicons = $state<Record<number, string>>({});
 
   function request(method: string, params: Record<string, unknown>) {
     void browser.request(method, params).catch(error => {
@@ -109,11 +110,22 @@
         class:insert-before={placement?.target === tab.id && !placement.after}
         class:insert-after={placement?.target === tab.id && placement.after}
         class="tab" role="presentation" data-tab-id={tab.id}
-        transition:tabReveal={{ disabled: reduced }}>
+        transition:tabReveal={{ disabled: reduced }}
+        oncontextmenu={event => {
+          event.preventDefault();
+          request('host.tabs.showMenu', { id: tab.id });
+        }}>
         <button role="tab" aria-label={title} aria-selected={tab.id === active}
           title={tab.url === 'about:blank' ? '新标签页' : tab.url ?? title} class="tab-select"
           onpointerdown={event => pressTab(event, tab)} onpointermove={moveTab}
           onpointerup={releaseTab} onpointercancel={clearDrag} onlostpointercapture={clearDrag}
+          onmousedown={event => { if (event.button === 1) event.preventDefault(); }}
+          onauxclick={event => {
+            if (event.button === 1) {
+              event.preventDefault();
+              send('close_tab', { id: tab.id });
+            }
+          }}
           onclick={event => {
             if (!suppressClick || event.detail === 0) send('activate_tab', { id: tab.id });
             suppressClick = false;
@@ -121,12 +133,24 @@
           <span class:spinning={tab.loading} class:asleep={tab.sleeping} class="tab-icon">
             {#if tab.url === 'about:blank' && !tab.loading}
               <img src={brandIcon} alt="" width="15" height="15"/>
+            {:else if !tab.loading && tab.favicon && brokenFavicons[tab.id] !== tab.favicon}
+              <img class="tab-favicon" src={tab.favicon} alt="" width="15" height="15"
+                onerror={() => { brokenFavicons = { ...brokenFavicons, [tab.id]: tab.favicon ?? '' }; }}/>
             {:else}
               <Icon name={tab.loading ? 'refresh' : 'globe'} size={15}/>
             {/if}
           </span>
           <span class="tab-title">{title}</span>
         </button>
+        {#if tab.audible || tab.muted}
+          <button type="button" class="tab-audio" class:muted={tab.muted}
+            aria-label={tab.muted ? `取消静音 ${title}` : `静音 ${title}`}
+            title={tab.muted ? '取消静音' : '静音标签'}
+            onclick={event => {
+              event.stopPropagation();
+              request('host.tabs.setMuted', { id: tab.id, muted: !tab.muted });
+            }}><Icon name={tab.muted ? 'mute' : 'volume'} size={13}/></button>
+        {/if}
         <button class="tab-pin" aria-pressed={!!tab.pinned} aria-label={`固定标签 ${title}`}
           title={tab.pinned ? '取消固定' : '固定标签'}
           onclick={() => request('host.tabs.setPinned', { id: tab.id, pinned: !tab.pinned })}><Icon name="pin" size={13}/></button>

@@ -7,6 +7,7 @@
   import NewTab from './NewTab.svelte';
   import Tools from './Tools.svelte';
   import TabStrip from './TabStrip.svelte';
+  import CommandPalette from './CommandPalette.svelte';
   import {fly} from 'svelte/transition';
   import {cubicOut} from 'svelte/easing';
   import {defaults,loadPreferences,applyPreferences,preferenceKey,searchUrl} from './preferences';
@@ -25,15 +26,29 @@
   let address = $state(''); let lastAddress = ''; let lastTab = 0;
   let addressInput = $state<HTMLInputElement>();
   let lastPanel='';let query = $state(''); let editId = $state<number | null>(null); let titleDraft = $state('');
-  const headings: Record<string,string> = { bookmarks:'收藏夹', history:'历史记录', downloads:'下载管理',settings:'设置',profile:'用户管理',tools:'更多工具' };
+  const headings: Record<string,string> = { bookmarks:'收藏夹', history:'历史记录', downloads:'下载管理',settings:'设置',profile:'用户管理',tools:'更多工具',command:'命令与快捷跳转' };
   const labels: Record<string,string> = { running:'正在下载', paused:'已暂停', completed:'已完成', interrupted:'已中断', cancelled:'已取消' };
   const links = $derived((host?.panel === 'history' ? host?.history : host?.bookmarks)?.filter(x => (x.title+' '+x.url).toLowerCase().includes(query.toLowerCase())) ?? []);
   const downloads = $derived(host?.downloads.filter(d => (d.name+' '+d.url).toLowerCase().includes(query.toLowerCase())) ?? []);
+  const addressSuggestions = $derived.by(() => {
+    const q = address.trim().toLowerCase();
+    if (!q || q === 'about:blank') return [] as { url: string; label: string }[];
+    const seen = new Set<string>();
+    const out: { url: string; label: string }[] = [];
+    for (const item of [...(host?.bookmarks ?? []), ...(host?.history ?? [])]) {
+      if (out.length >= 8) break;
+      if (seen.has(item.url)) continue;
+      if ((item.title + ' ' + item.url).toLowerCase().includes(q)) {
+        seen.add(item.url);
+        out.push({ url: item.url, label: item.title || item.url });
+      }
+    }
+    return out;
+  });
   function bytes(n:number) { return n < 0 ? '未知大小' : n < 1024 ? n+' B' : n < 1048576 ? (n/1024).toFixed(1)+' KB' : (n/1048576).toFixed(1)+' MB'; }
   function time(n:number) { return new Date(n).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}); }
   function openLink(item:Link) { send('open_link',{url:item.url}); }
   function focusField(node:HTMLInputElement) { node.focus(); node.select(); }
-  function quickSearch(){searchOnly=true;address='';addressInput?.focus();}
   function submitAddress(){
     const value=address.trim();if(!value)return;
     if(value==='about:blank'){send('home');searchOnly=false;return;}
@@ -98,6 +113,8 @@
     {#key host?.panel}<section class="library-body" in:fly={{x:reduced?0:8,duration:reduced?0:160}}>
     {#if host?.panel==='tools'}
       <Tools {host}/>
+    {:else if host?.panel==='command'}
+      <CommandPalette {host} {preferences}/>
     {:else if host?.panel==='settings'||host?.panel==='profile'}
       <Preferences mode={host.panel==='profile'?'profile':'settings'} {brandIcon} {privateWindow}/>
     {:else}
@@ -153,7 +170,12 @@
         </div>
         <form class="address" onsubmit={e=>{e.preventDefault();submitAddress();}}>
           <span class="address-mark"><Icon name={searchOnly?'search':address.startsWith('https:')?'shield':'globe'} size={15}/></span>
-          <input bind:this={addressInput} bind:value={address} aria-label="地址栏" placeholder={searchOnly?'搜索网页…':'搜索或输入网址'} spellcheck="false"/>
+          <input bind:this={addressInput} bind:value={address} list="address-suggestions" aria-label="地址栏" placeholder={searchOnly?'搜索网页…':'搜索或输入网址'} spellcheck="false"/>
+          <datalist id="address-suggestions">
+            {#each addressSuggestions as s (s.url)}
+              <option value={s.url}>{s.label}</option>
+            {/each}
+          </datalist>
           {#if privateWindow}<span class="private-badge">无痕</span>{:else}<span class="address-shortcut">Ctrl+L</span>{/if}
           <button type="button" class:bookmarked={host?.bookmarked} class="address-bookmark" aria-label={host?.bookmarked?'取消书签':'添加书签'} disabled={!host||host.url==='about:blank'} title="收藏当前网页 Ctrl+D" onclick={()=>send('bookmark')}><Icon name="bookmark" size={15}/></button>
         </form>
@@ -163,7 +185,7 @@
     <aside class="activity-bar" aria-label="浏览器工具">
       <nav class="activity-primary" aria-label="常用功能">
         <button class="activity" class:chosen={host?.surface==='bookmarks'} title="收藏夹 Ctrl+Shift+B" aria-label="收藏夹" onclick={()=>send('toggle_library',{panel:'bookmarks'})}><Icon name="bookmark"/></button>
-        <button class="activity" title="快捷搜索 Ctrl+K" aria-label="快捷搜索" onclick={quickSearch}><Icon name="search"/></button>
+        <button class="activity" class:chosen={host?.surface==='command'} title="命令与快捷跳转 Ctrl+K" aria-label="命令与快捷跳转" onclick={()=>send('toggle_library',{panel:'command'})}><Icon name="search"/></button>
         <button class="activity" class:chosen={host?.surface==='plugins'} title="扩展管理中心 Ctrl+Shift+X" aria-label="扩展管理中心" onclick={()=>send('plugins')}><Icon name="extensions"/></button>
         <button class="activity" class:chosen={host?.surface==='downloads'} title="下载管理 Ctrl+J" aria-label="下载管理" onclick={()=>send('toggle_library',{panel:'downloads'})}><Icon name="download"/></button>
         <div class="activity-divider"></div>
@@ -172,6 +194,16 @@
         <button class="activity" class:chosen={host?.surface==='history'} title="历史记录 Ctrl+H" aria-label="历史记录" onclick={()=>send('toggle_library',{panel:'history'})}><Icon name="history"/></button>
         <button class="activity" class:chosen={host?.surface==='tools'} title="更多工具" aria-label="更多工具" aria-expanded={host?.surface==='tools'} onclick={()=>send('toggle_library',{panel:'tools'})}><Icon name="more"/></button>
       </nav>
+      {#if (host?.panelPlugins?.filter(p=>p.pinned).length??0)>0}
+        <div class="activity-divider"></div>
+        <nav class="activity-pinned" aria-label="已固定插件">
+          {#each host?.panelPlugins?.filter(p=>p.pinned)??[] as p (p.id)}
+            <button class="activity activity-plugin" class:chosen={host?.surface==='plugin:'+p.id} title={p.name} aria-label={p.name} onclick={()=>browser.request('host.plugins.togglePanel',{id:p.id}).catch(e=>rpcError=e.message)}>
+              <span class="plugin-badge-glyph">{p.name.slice(0,1).toUpperCase()}</span>
+            </button>
+          {/each}
+        </nav>
+      {/if}
       <div class="activity-spacer"></div>
       <nav class="activity-bottom" aria-label="用户与设置">
         <button class="activity" class:chosen={host?.surface==='profile'} title={'用户 · '+preferences.displayName} aria-label="用户管理" onclick={()=>send('toggle_library',{panel:'profile'})}><Icon name="user"/></button>

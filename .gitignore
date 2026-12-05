@@ -1,34 +1,11 @@
-# Local tooling, dependencies and build output
 /.tools/
 /.pnpm-store/
 /.runtime/
+/.agents/
 /target/
-/backups/
 **/node_modules/
 **/dist/
-/.agents/
-/.codex/
-/.aws/
-
-# Local configuration, credentials and browser databases
-.env
-.env.*
-!.env.example
-*.pem
-*.key
-*.pfx
-*.p12
-*.sqlite
-*.sqlite3
-*.sqlite3-*
-*.db
-*.db-*
-*.pdb
 *.log
-*.tmp
+/backups/
 
-# Editor and OS generated files
-/.idea/
-.DS_Store
-Thumbs.db
-desktop.ini
+

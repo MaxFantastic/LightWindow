@@ -28,6 +28,14 @@
    <button class="tool-item" disabled={busy} onclick={()=>request('host.tools.openPrivateWindow')}><Icon name="shield" size={21}/><span><strong>新建无痕窗口</strong><small>独立浏览，关闭后清除这次会话</small><kbd>Ctrl+Shift+N</kbd></span><Icon name="forward" size={15}/></button>
   </nav>
   {#if host.newTabVisible||host.url==='about:blank'}<p class="setting-note tools-note">打开网页后即可使用开发者工具。</p>{/if}
+  {#if (host.panelPlugins?.length ?? 0) > 0}
+   <div class="tools-plugins-heading">已启用工具插件</div>
+   <nav class="tools-list" aria-label="已启用工具插件">
+    {#each host.panelPlugins ?? [] as p (p.id)}
+     <button class="tool-plugin-item" disabled={busy} onclick={()=>request('host.plugins.togglePanel',{id:p.id})}><Icon name="plugin" size={20}/><span><strong>{p.name}</strong><small>{p.description || p.id}</small></span><Icon name="forward" size={15}/></button>
+    {/each}
+   </nav>
+  {/if}
   <p class="setting-note tools-note">任务管理器显示网页引擎的进程；尚未加载网页时，显示界面引擎的进程。F12 仍为原生恢复入口。</p>
  {/if}
  <p class="preference-status" role="status">{message}</p>
